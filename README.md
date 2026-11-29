@@ -1,0 +1,64 @@
+# SQLGuard
+
+SQLGuard compiles restricted, read-only analyst SQL over the logical `logs` relation. It resolves column references, applies trusted row and time restrictions at each base scan, and caps the result. It supports PostgreSQL and ClickHouse. The calling application supplies the permitted schema and scopes, binds the time window, and enforces current authority, native read-only access and result delivery.
+
+## Rust API
+
+From a consuming repository with read access to the private GitHub project, add the library with Cargo.
+
+```sh
+cargo add sqlguard --git https://github.com/f1b0-gh/sqlguard.git
+```
+
+For an approved revision, append `--rev <commit-sha>` and commit the consumer’s lockfile. Add `--features managed-policy` to use managed policy compilation.
+
+```rust
+use sqlguard::{ColumnAccess, Engine, Scope, compile_with_columns};
+
+fn main() -> Result<(), String> {
+    let scope = Scope { host_group: "dmz".into(), tier: "hot".into() };
+    let fields = ColumnAccess {
+        available: ["id", "owner", "message", "ts", "host_group", "tier"].map(String::from).to_vec(),
+        allowed: vec!["id".into(), "owner".into()],
+    };
+    let plan = compile_with_columns(
+        "SELECT id, owner FROM logs ORDER BY id LIMIT 5",
+        &[scope], Engine::Postgres, &fields,
+    )?;
+    assert_eq!(plan.sources, 1);
+    assert_eq!(plan.input_columns, ["id", "owner"]);
+    println!("{}", plan.sql);
+    Ok(())
+}
+```
+
+Use `compile_with_requirements` for typed row or forbidden-column restrictions. `render_effective_sql` produces a logical explanation from the compiler's template and the corresponding witnessed scope. Use the compiled query and checked bindings for execution.
+
+| Cargo feature | Additional API |
+| --- | --- |
+| `policy-compiler` | Compiles a typed LO policy program, produces its record-error probe, and checks that observed remote predicates imply the required policy. |
+| `managed-policy` | Applies every mandatory layer of a managed selection. The consumer retains and checks its original fence, mapping and expiry. |
+| `wildcard-search` | Adds optional search-index planning using libwildcard's row-group, identity and segment indexes. |
+
+An application executing a compiled policy must check its runtime obligations, including using a consistent data snapshot and withholding the full result on any record error. The host qualifies native capabilities, types, comparisons, and source identity. [Policy adapter](crates/sqlguard-policy/README.md)
+
+## CLI and tests
+
+The `sql-scope` binary reads one JSON request from standard input. On a guard refusal it emits an error and exits with code 2. Its `--validate-remote` mode checks a native statement against the supplied scopes and time bounds.
+
+```sh
+printf '%s\n' '{"engine":"postgres","sql":"SELECT id FROM logs LIMIT 5","scopes":[{"host_group":"dmz","tier":"hot"}],"columns":{"available":["id","message","ts","host_group","tier"],"allowed":["id"]}}' |
+  cargo run --locked --quiet -p sqlguard --bin sql-scope
+```
+
+Use the checked-in Rust toolchain and lockfile. In this workspace, keep Cargo build artifacts under an owned, non-symlink run directory.
+
+```sh
+mkdir -p -m 700 /tmp/sqlguard
+run=$(mktemp -d /tmp/sqlguard/build.XXXXXXXX)
+export CARGO_TARGET_DIR="$run/target"
+cargo test --locked --workspace -j2
+cargo test --locked --workspace --all-features -j2
+```
+
+The default library uses sqlparser and Serde without the policy SDK or search-index backend. Building the workspace tests also resolves the pinned LO policy and storage dependencies. Cargo consumers can depend on the `sqlguard` and `sqlguard-policy` packages from the same Git revision. The full workspace lock uses the two LO dependency patches in the root manifest. Cargo reads patches from the consuming workspace root. To reproduce the reviewed managed and test graph, copy `[patch.crates-io]` from [Cargo.toml](Cargo.toml), including `object_store` from `lo-commons@0a4fb090` and `slh-dsa` from `lo@311f085e`. [Source and license](PROVENANCE.md)
