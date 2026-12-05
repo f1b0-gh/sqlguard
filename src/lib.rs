@@ -287,8 +287,14 @@ fn compile_scoped_branches(
     // A row-count/literal query needs no data column in its derived projection.
     let projection = projection(&required_columns);
     let bounds = time_bounds(engine);
+    // PostgreSQL may flatten a derived table and evaluate an analyst's throwing
+    // predicate on a forbidden row. OFFSET 0 fences the complete authorized scan.
+    let barrier = match engine {
+        Engine::Postgres | Engine::PostgresWildcard => " OFFSET 0",
+        Engine::ClickHouse => "",
+    };
     let mut restricted = parse(
-        &format!("SELECT {projection} FROM {source} WHERE ({rights}) AND {bounds}"),
+        &format!("SELECT {projection} FROM {source} WHERE ({rights}) AND {bounds}{barrier}"),
         engine,
     )?;
     let template = restricted.body.clone();
@@ -330,26 +336,7 @@ fn compile_scoped_branches(
     };
     #[cfg(feature = "wildcard-search")]
     wildcard::rewrite(&mut query, engine)?;
-    // sqlparser restores quotes but not ClickHouse backslash escapes. Policy
-    // literals have already been parsed into values; restore their backslashes
-    // exactly once on this final rendering copy. Analyst backslash input remains
-    // outside its existing qualified profile.
-    if matches!(engine, Engine::ClickHouse) {
-        struct Escape;
-        impl VisitorMut for Escape {
-            type Break = ();
-            fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
-                if let Expr::Value(v) = expr
-                    && let Value::SingleQuotedString(s) = &mut v.value
-                {
-                    *s = s.replace('\\', "\\\\");
-                }
-                ControlFlow::Continue(())
-            }
-        }
-        let _ = VisitMut::visit(&mut query, &mut Escape);
-    }
-    let sql = query.to_string();
+    let sql = render_sql(query.as_mut(), engine);
     if sql.len() > 1_048_576 {
         return Err("Rewritten SQL exceeds output budget".into());
     }
@@ -360,6 +347,29 @@ fn compile_scoped_branches(
         row_limit: limit,
         logical_template,
     })
+}
+
+/// Render a validated AST. sqlparser's generic quoted-string formatter accepts
+/// both decoded and pre-escaped text, so it can mistake a decoded quote for SQL
+/// syntax. PostgreSQL E literals have an unambiguous formatter on every reparse.
+fn render_sql(node: &mut (impl VisitMut + std::fmt::Display), engine: Engine) -> String {
+    let _ = visit_expressions_mut(node, |expr| {
+        if let Expr::Value(value) = expr
+            && let Value::SingleQuotedString(text) = &mut value.value
+            && text.contains(['\'', '\\'])
+        {
+            match engine {
+                Engine::Postgres | Engine::PostgresWildcard => {
+                    value.value = Value::EscapedStringLiteral(std::mem::take(text));
+                }
+                // This is the final ClickHouse render. Supply pairs for every
+                // decoded quote and backslash, including adjacent quotes.
+                Engine::ClickHouse => *text = text.replace('\\', "\\\\").replace('\'', "''"),
+            }
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    node.to_string()
 }
 
 fn projection(required_columns: &[String]) -> String {

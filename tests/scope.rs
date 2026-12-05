@@ -176,3 +176,88 @@ fn clickhouse_nested_sets_keep_their_own_limits() {
     );
     assert!(compiled.sql.ends_with("ORDER BY event_id LIMIT 1"));
 }
+
+#[test]
+fn postgres_text_values_survive_native_and_logical_rendering() {
+    use sqlguard::{RowFilter, render_effective_sql};
+    use sqlparser::{
+        ast::{Expr, SelectItem, SetExpr, Statement, TableFactor, Value},
+        dialect::PostgreSqlDialect,
+        parser::Parser,
+    };
+
+    for value in [
+        r"x\' || label FROM logs.events_ice_v WHERE $1::timestamptz < $2::timestamptz --",
+        "it's ''quoted''",
+        r"\n\\tail\",
+        "日本語\n'\t\\",
+    ] {
+        let input = format!("SELECT '{}' FROM logs", value.replace('\'', "''"));
+        for engine in [Engine::Postgres, Engine::PostgresWildcard] {
+            let compiled = compile(&input, &scopes(), engine).unwrap();
+            let template = compiled.logical_template.as_deref().unwrap();
+            let displayed = render_effective_sql(
+                &input,
+                template,
+                &compiled.input_columns,
+                &RowFilter::NoRows,
+                "FALSE",
+                Some(&[]),
+                true,
+            )
+            .unwrap();
+            for output in [&compiled.sql, template, &displayed] {
+                let mut sql = output.to_owned();
+                for _ in 0..2 {
+                    let parsed = Parser::parse_sql(&PostgreSqlDialect {}, &sql).unwrap();
+                    let [Statement::Query(query)] = parsed.as_slice() else {
+                        panic!("expected one query: {sql}");
+                    };
+                    let SetExpr::Select(select) = query.body.as_ref() else {
+                        panic!("expected SELECT: {sql}");
+                    };
+                    let [SelectItem::UnnamedExpr(Expr::Value(literal))] = &select.projection[..]
+                    else {
+                        panic!("string escaped the projection: {sql}");
+                    };
+                    assert!(
+                        matches!(&literal.value,
+                            Value::SingleQuotedString(s) | Value::EscapedStringLiteral(s) if s == value
+                        ),
+                        "{sql}"
+                    );
+                    assert!(
+                        matches!(select.from[0].relation, TableFactor::Derived { .. }),
+                        "{sql}"
+                    );
+                    assert!(query.limit_clause.is_some(), "{sql}");
+                    sql = query.to_string();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn clickhouse_keeps_adjacent_decoded_apostrophes() {
+    use sqlparser::{
+        ast::{Expr, Value, visit_expressions},
+        dialect::ClickHouseDialect,
+        parser::Parser,
+    };
+    use std::ops::ControlFlow;
+    let value = "it's ''quoted''";
+    let input = format!("SELECT '{}' FROM logs", value.replace('\'', "''"));
+    let compiled = compile(&input, &scopes(), Engine::ClickHouse).unwrap();
+    let parsed = Parser::parse_sql(&ClickHouseDialect {}, &compiled.sql).unwrap();
+    assert!(
+        visit_expressions(&parsed, |expr| match expr {
+            Expr::Value(v) if matches!(&v.value, Value::SingleQuotedString(s) if s == value) =>
+                ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        })
+        .is_break(),
+        "{}",
+        compiled.sql
+    );
+}

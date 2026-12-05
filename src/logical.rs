@@ -56,7 +56,7 @@ pub(super) fn capture(
     if !substitute(&mut snapshot, restricted, &marker, sources) {
         return None;
     }
-    let text = snapshot.to_string();
+    let text = render_sql(&mut snapshot, Engine::Postgres);
     (text.len() <= DISPLAY_BUDGET).then_some(text)
 }
 
@@ -95,7 +95,7 @@ pub fn render_effective_sql(
     }
     let marker = scan(inputs, MARKER).ok()?;
     let (sources, _) = guard_query(&mut query, &marker, engine).ok()?;
-    if query.to_string() != template {
+    if render_sql(query.as_mut(), engine) != template {
         return None;
     }
 
@@ -142,7 +142,7 @@ pub fn render_effective_sql(
     if renamed.is_break() || !substitute(&mut query, &marker, &public_scan, sources) {
         return None;
     }
-    let text = query.to_string();
+    let text = render_sql(query.as_mut(), engine);
     (text.len() <= DISPLAY_BUDGET).then_some(text)
 }
 
