@@ -148,3 +148,18 @@ fn unsupported_requirements_and_unrepresentable_values_reject() {
     unknown["mask"] = json!(["owner"]);
     assert!(serde_json::from_value::<Requirements>(unknown).is_err());
 }
+
+#[test]
+fn postgres_keeps_each_analyst_predicate_outside_the_authorized_scan() {
+    let sql = "SELECT event_id FROM logs UNION ALL SELECT event_id FROM logs";
+    for engine in [
+        sqlguard::Engine::Postgres,
+        sqlguard::Engine::PostgresWildcard,
+    ] {
+        let plan = sqlguard::compile(sql, &[], engine).unwrap();
+        assert_eq!(plan.sources, 2);
+        assert_eq!(plan.sql.matches("OFFSET 0").count(), plan.sources);
+    }
+    let clickhouse = sqlguard::compile(sql, &[], sqlguard::Engine::ClickHouse).unwrap();
+    assert!(!clickhouse.sql.contains("OFFSET 0"));
+}

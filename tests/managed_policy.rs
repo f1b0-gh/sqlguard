@@ -427,3 +427,54 @@ async fn principal_scope_heads_fit_the_governed_wildcard_profile() {
         store.close().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn managed_probe_preserves_protected_text_on_postgres_reparse() {
+    use sqlparser::{
+        ast::{Expr, Statement, Value, visit_expressions},
+        dialect::PostgreSqlDialect,
+        parser::Parser,
+    };
+    use std::ops::ControlFlow;
+
+    let protected = r"policy\''owner\\end'";
+    let owner = format!(
+        "permit(principal,action,resource) when {{resource.owner == {} && resource.source_ip == \"blocked\"}};",
+        serde_json::to_string(protected).unwrap()
+    );
+    let (store, clock) = fixture().await;
+    install(&store, &clock, "owner", &owner).await;
+    install(&store, &clock, "source", SOURCE).await;
+    let managed = ManagedSqlPolicy::new(
+        compiler(&store)
+            .prepare(&request(), deadline())
+            .await
+            .unwrap(),
+        &mapping(),
+    )
+    .unwrap();
+    let plan = policy::compile_managed(
+        "SELECT event_id FROM logs",
+        &scopes(),
+        Engine::Postgres,
+        &access(),
+        &["owner".into()],
+        &managed,
+    )
+    .unwrap();
+    // The adapter parses and prints the generated probe when substituting its page source.
+    let mut sql = plan.error_probe_sql;
+    for _ in 0..2 {
+        let statements = Parser::parse_sql(&PostgreSqlDialect {}, &sql).unwrap();
+        let [Statement::Query(probe)] = statements.as_slice() else {
+            panic!("expected one error probe: {sql}");
+        };
+        assert!(visit_expressions(probe, |expr| match expr {
+            Expr::Value(v) if matches!(&v.value, Value::EscapedStringLiteral(s) if s == protected) =>
+                ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        }).is_break(), "{sql}");
+        sql = probe.to_string();
+    }
+    store.close().await.unwrap();
+}

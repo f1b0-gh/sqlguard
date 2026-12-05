@@ -42,6 +42,10 @@ Use `compile_with_requirements` for typed row or forbidden-column restrictions. 
 
 An application executing a compiled policy must check its runtime obligations, including using a consistent data snapshot and withholding the full result on any record error. The host qualifies native capabilities, types, comparisons, and source identity. [Policy adapter](crates/sqlguard-policy/README.md)
 
+## PostgreSQL 19 case pages
+
+The `pg_ursus_sqlguard` library executes a restricted analyst SELECT against one authorized `pg_ursus` case page. Supply a role-authenticated connection, the case grant, and the fields and groups the analyst can see. The adapter checks the grant again before returning the result. It can also enforce a managed LO policy at delivery. [Adapter API and installation](crates/pg_ursus_sqlguard/README.md)
+
 ## CLI and tests
 
 The `sql-scope` binary reads one JSON request from standard input. On a guard refusal it emits an error and exits with code 2. Its `--validate-remote` mode checks a native statement against the supplied scopes and time bounds.
@@ -61,4 +65,4 @@ cargo test --locked --workspace -j2
 cargo test --locked --workspace --all-features -j2
 ```
 
-The default library uses sqlparser and Serde without the policy SDK or search-index backend. Building the workspace tests also resolves the pinned LO policy and storage dependencies. Cargo consumers can depend on the `sqlguard` and `sqlguard-policy` packages from the same Git revision. The full workspace lock uses the two LO dependency patches in the root manifest. Cargo reads patches from the consuming workspace root. To reproduce the reviewed managed and test graph, copy `[patch.crates-io]` from [Cargo.toml](Cargo.toml), including `object_store` from `lo-commons@0a4fb090` and `slh-dsa` from `lo@311f085e`. [Source and license](PROVENANCE.md)
+The default library uses sqlparser and Serde without the policy SDK or search-index backend. Building the workspace tests also resolves the pinned LO policy and storage dependencies. Cargo consumers can depend on the `sqlguard` and `sqlguard-policy` packages from the same Git revision. The full workspace lock uses the two LO dependency patches in the root manifest. Cargo reads patches from the consuming workspace root. To reproduce the reviewed managed and test graph, copy `[patch.crates-io]` from SQLGuard’s [workspace manifest](Cargo.toml) at the revision used by the application. [Source and license](PROVENANCE.md)
