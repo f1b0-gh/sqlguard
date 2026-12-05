@@ -144,7 +144,7 @@ fn simplify_allow(
         }
         ControlFlow::<()>::Continue(())
     });
-    Ok(expr.to_string())
+    Ok(crate::render_sql(expr, Engine::Postgres))
 }
 
 fn compile_plan(

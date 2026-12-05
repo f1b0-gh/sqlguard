@@ -5,9 +5,12 @@ use sqlguard::{ColumnAccess, Engine, Scope, policy};
 use std::collections::BTreeMap;
 
 fn program(source: &str) -> lo_pdp::compiler::Program {
+    program_with_field_requirement(source, false)
+}
+fn program_with_field_requirement(source: &str, required: bool) -> lo_pdp::compiler::Program {
     compile(&Input {
         source: source.into(),
-        schema: json!({"N":{"entityTypes":{"Person":{},"Row":{"shape":{"type":"Record","attributes":{"owner":{"type":"String","required":false},"source_ip":{"type":"String","required":false}}}}},"actions":{"Read":{"appliesTo":{"principalTypes":["Person"],"resourceTypes":["Row"],"context":{"type":"Record","attributes":{}}}}}}}),
+        schema: json!({"N":{"entityTypes":{"Person":{},"Row":{"shape":{"type":"Record","attributes":{"owner":{"type":"String","required":required},"source_ip":{"type":"String","required":required}}}}},"actions":{"Read":{"appliesTo":{"principalTypes":["Person"],"resourceTypes":["Row"],"context":{"type":"Record","attributes":{}}}}}}}),
         request: FixedRequest {principal:"N::Person::\"p\"".into(),principal_attributes:json!({}),action:"N::Action::\"Read\"".into(),resource_type:"N::Row".into()},
         external_requirements:vec![],
     }).unwrap()
@@ -243,4 +246,46 @@ fn remote_proof_refuses_combinatorial_expansion_before_enumerating() {
     )
     .unwrap_err();
     assert!(error.contains("state budget"), "{error}");
+}
+
+#[test]
+fn protected_text_values_survive_query_and_error_probe_rendering() {
+    use sqlparser::{
+        ast::{Expr, Value, visit_expressions},
+        dialect::{ClickHouseDialect, Dialect, PostgreSqlDialect},
+        parser::Parser,
+    };
+    use std::ops::ControlFlow;
+    let protected = r"policy\''owner\\end'";
+    let p = program_with_field_requirement(
+        &format!(
+            "permit(principal,action,resource) when {{resource.owner == {} && resource.source_ip == \"blocked\"}};",
+            serde_json::to_string(protected).unwrap()
+        ),
+        true,
+    );
+    for (engine, dialect) in [
+        (Engine::Postgres, &PostgreSqlDialect {} as &dyn Dialect),
+        (Engine::ClickHouse, &ClickHouseDialect {}),
+    ] {
+        let compiled = policy::compile(
+            "SELECT event_id FROM logs",
+            &scopes(),
+            engine,
+            &access(),
+            &[],
+            &p,
+            &mapping(),
+        )
+        .unwrap();
+        for sql in [compiled.query.sql, compiled.error_probe_sql] {
+            let parsed = Parser::parse_sql(dialect, &sql).unwrap();
+            assert!(visit_expressions(&parsed, |expr| match expr {
+                Expr::Value(v) if matches!(&v.value,
+                    Value::SingleQuotedString(s) | Value::EscapedStringLiteral(s) if s == protected
+                ) => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            }).is_break(), "{sql}");
+        }
+    }
 }
