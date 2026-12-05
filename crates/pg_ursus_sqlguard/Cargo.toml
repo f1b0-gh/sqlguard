@@ -1,0 +1,44 @@
+[package]
+name = "pg_ursus_sqlguard"
+version = "0.1.0"
+license = "Apache-2.0"
+edition.workspace = true
+rust-version = "1.99.1"
+publish.workspace = true
+description = "Execute SQLGuard queries over governed pg_ursus case pages on PostgreSQL 19"
+
+[features]
+default = []
+managed-policy = ["sqlguard/managed-policy", "dep:sqlguard-policy", "dep:lo-pdp-sdk"]
+
+managed-qualification = ["managed-policy", "dep:lo-policy-journal", "dep:lo-storage-slate-core", "dep:lo-pdp"]
+
+[dependencies]
+lo-policy-journal = { workspace = true, optional = true }
+lo-storage-slate-core = { git = "https://github.com/f1b0-gh/lo-commons.git", rev = "0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4", features = ["policy", "record-protection"], optional = true }
+lo-pdp = { workspace = true, optional = true }
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+futures-util = "=0.3.34"
+lo-pdp-sdk = { workspace = true, optional = true, features = ["compiler"] }
+sqlguard = { path = "../.." }
+sqlguard-policy = { path = "../sqlguard-policy", features = ["managed"], optional = true }
+sqlparser = { version = "=0.64.0", features = ["visitor"] }
+sqlx-core = { version = "=0.8.6", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-native-roots"] }
+sqlx-postgres = { version = "=0.8.6", default-features = false, features = ["chrono", "uuid"] }
+thiserror = "=2.0.21"
+uuid = "=1.28.0"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["time"] }
+serde.workspace = true
+serde_json.workspace = true
+hex = "=0.4.3"
+
+[lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
