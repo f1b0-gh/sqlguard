@@ -25,12 +25,7 @@ This release targets PostgreSQL 19 with `pg_ursus` 0.1.3 and the governed PGU2 s
 
 Use the same SQLGuard tag for any direct dependency on `sqlguard` (for `Scope`) or `sqlguard-policy` (for `ManagedSqlPolicy`). This keeps the host and adapter on the same Rust types.
 
-Enable the adapter’s `managed-policy` feature for LO-managed deployments. Its SDK resolves from the pinned private GNAP and LO Commons repositories. To reproduce the tested managed dependency graph, put the following patch in the consuming workspace’s root manifest and commit its lockfile.
-
-```toml
-[patch.crates-io]
-object_store = { git = "https://github.com/f1b0-gh/lo-commons.git", rev = "0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4" }
-```
+Enable the adapter’s `managed-policy` feature for LO-managed deployments. Its SDK resolves from the pinned private GNAP and LO Commons repositories. Copy the `object_store` entry from SQLGuard’s `[patch.crates-io]` table at the revision used by the application into the same table in the consuming workspace’s root manifest. Commit the lockfile. [SQLGuard workspace manifest](../../Cargo.toml)
 
 ## Execution
 

@@ -1446,12 +1446,12 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 [[package]]
 name = "lo-crypto-profiles"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 
 [[package]]
 name = "lo-kernel"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=311f085e122cdc758fa74010bd89c87f38cd739c#311f085e122cdc758fa74010bd89c87f38cd739c"
+source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
 dependencies = [
  "lo-crypto-profiles",
  "slh-dsa",
@@ -1462,7 +1462,7 @@ dependencies = [
 [[package]]
 name = "lo-parser"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "lo-parser-json",
 ]
@@ -1470,7 +1470,7 @@ dependencies = [
 [[package]]
 name = "lo-parser-json"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "serde",
  "serde_json",
@@ -1479,7 +1479,7 @@ dependencies = [
 [[package]]
 name = "lo-pdp"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -1490,7 +1490,7 @@ dependencies = [
 [[package]]
 name = "lo-pdp-sdk"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/gnap.git?rev=8391239c2f5a58763d593aebb5c0f14df38940a8#8391239c2f5a58763d593aebb5c0f14df38940a8"
+source = "git+https://github.com/f1b0-gh/gnap.git?rev=76b152f152bc3f117ad36b0e6dbab94dffd1385f#76b152f152bc3f117ad36b0e6dbab94dffd1385f"
 dependencies = [
  "lo-parser",
  "lo-pdp",
@@ -1504,7 +1504,7 @@ dependencies = [
 [[package]]
 name = "lo-policy-journal"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "serde",
  "serde_json",
@@ -1514,7 +1514,7 @@ dependencies = [
 [[package]]
 name = "lo-sharedlog"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "serde",
  "serde_json",
@@ -1524,7 +1524,7 @@ dependencies = [
 [[package]]
 name = "lo-storage"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=311f085e122cdc758fa74010bd89c87f38cd739c#311f085e122cdc758fa74010bd89c87f38cd739c"
+source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
 dependencies = [
  "lo-kernel",
  "lo-sharedlog",
@@ -1537,7 +1537,7 @@ dependencies = [
 [[package]]
 name = "lo-storage-core"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "serde",
 ]
@@ -1545,8 +1545,9 @@ dependencies = [
 [[package]]
 name = "lo-storage-slate-core"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
+ "futures-util",
  "lo-policy-journal",
  "lo-sharedlog",
  "lo-storage-core",
@@ -1554,6 +1555,7 @@ dependencies = [
  "serde",
  "serde_json",
  "slatedb",
+ "slatedb-txn-obj",
  "tokio",
  "url",
  "uuid",
@@ -1562,7 +1564,7 @@ dependencies = [
 [[package]]
 name = "lo-storage-slatedb"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=311f085e122cdc758fa74010bd89c87f38cd739c#311f085e122cdc758fa74010bd89c87f38cd739c"
+source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
 dependencies = [
  "lo-policy-journal",
  "lo-sharedlog",
@@ -1784,7 +1786,7 @@ dependencies = [
 [[package]]
 name = "object_store"
 version = "0.14.2"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4#0a4fb090d9420ab3db8d9fe0ac2d01647b9230f4"
+source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2713,7 +2715,7 @@ dependencies = [
 [[package]]
 name = "slh-dsa"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=311f085e122cdc758fa74010bd89c87f38cd739c#311f085e122cdc758fa74010bd89c87f38cd739c"
+source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
 dependencies = [
  "digest 0.11.3",
  "hmac 0.13.0",
