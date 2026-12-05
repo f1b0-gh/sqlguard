@@ -42,6 +42,10 @@ Use `compile_with_requirements` for typed row or forbidden-column restrictions. 
 
 An application executing a compiled policy must check its runtime obligations, including using a consistent data snapshot and withholding the full result on any record error. The host qualifies native capabilities, types, comparisons, and source identity. [Policy adapter](crates/sqlguard-policy/README.md)
 
+## PostgreSQL 19 case pages
+
+The `pg_ursus_sqlguard` library executes a restricted analyst SELECT against one authorized `pg_ursus` case page. Supply a role-authenticated connection, the case grant, and the fields and groups the analyst can see. The adapter checks the grant again before returning the result. It can also enforce a managed LO policy at delivery. [Adapter API and installation](crates/pg_ursus_sqlguard/README.md)
+
 ## CLI and tests
 
 The `sql-scope` binary reads one JSON request from standard input. On a guard refusal it emits an error and exits with code 2. Its `--validate-remote` mode checks a native statement against the supplied scopes and time bounds.
