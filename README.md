@@ -2,15 +2,34 @@
 
 SQLGuard compiles restricted, read-only analyst SQL over the logical `logs` relation. It resolves column references, applies trusted row and time restrictions at each base scan, and caps the result. It supports PostgreSQL and ClickHouse. The calling application supplies the permitted schema and scopes, binds the time window, and enforces current authority, native read-only access and result delivery.
 
+## Released PostgreSQL adapter
+
+The GitHub release `pg_ursus_sqlguard-v0.1.0` contains the host-side adapter and
+its locked SQLGuard workspace. With read access to this repository, select it
+by tag.
+
+```sh
+cargo add pg_ursus_sqlguard --git https://github.com/f1b0-gh/sqlguard.git --tag pg_ursus_sqlguard-v0.1.0
+```
+
+Pair it with PostgreSQL 19, `pg_ursus` 0.1.3 and `ursus-page` 0.1.0. Install the
+database extension and page engine separately. The source archive has SHA-256
+`9a28e5716db93efbab988e168c7b2fb758e7ea8e5b0e82dce0a08e8fcf7e8b0e`.
+Download the archive and `SHA256SUMS` from the [release](https://github.com/f1b0-gh/sqlguard/releases/tag/pg_ursus_sqlguard-v0.1.0)
+and run `sha256sum --check SHA256SUMS`. [Tagged adapter API](https://github.com/f1b0-gh/sqlguard/blob/pg_ursus_sqlguard-v0.1.0/crates/pg_ursus_sqlguard/README.md)
+
+The compiler APIs below use the repository source. The three workspace packages
+are distributed through Git or the tagged source archive.
+
 ## Rust API
 
 From a consuming repository with read access to the private GitHub project, add the library with Cargo.
 
 ```sh
-cargo add sqlguard --git https://github.com/f1b0-gh/sqlguard.git
+cargo add sqlguard --git https://github.com/f1b0-gh/sqlguard.git --tag pg_ursus_sqlguard-v0.1.0
 ```
 
-For an approved revision, append `--rev <commit-sha>` and commit the consumer’s lockfile. Add `--features managed-policy` to use managed policy compilation.
+For a different reviewed revision, replace `--tag pg_ursus_sqlguard-v0.1.0` with `--rev <commit-sha>`. Commit the consumer’s lockfile. Add `--features managed-policy` to use managed policy compilation.
 
 ```rust
 use sqlguard::{ColumnAccess, Engine, Scope, compile_with_columns};
