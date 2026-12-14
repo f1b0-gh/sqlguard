@@ -1,5 +1,5 @@
 #![cfg(feature = "managed-policy")]
-#[path = "../crates/sqlguard-policy/tests/support/mod.rs"]
+#[path = "support/managed_policy.rs"]
 mod support;
 use sqlguard::{
     ColumnAccess, Engine, Scope, policy, validate_remote_with_managed_policy_under_schema,
