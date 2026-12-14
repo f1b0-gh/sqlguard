@@ -1,5 +1,5 @@
 //! Test-only managed row policy plus actual SQL guard. No execution authority.
-#[path = "../crates/sqlguard-policy/tests/support/mod.rs"]
+#[path = "../tests/support/managed_policy.rs"]
 mod support;
 use serde::Deserialize;
 use serde_json::json;
