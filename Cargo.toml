@@ -1,0 +1,76 @@
+[workspace]
+members = ["crates/sqlguard-policy", "crates/pg_ursus_sqlguard"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+lo-pdp = { git = "https://github.com/f1b0-gh/lo-commons.git", rev = "ae60f1c18631195598861f74a7d40c25f472a451", features = ["compiler"] }
+lo-pdp-sdk = { git = "https://github.com/f1b0-gh/gnap.git", rev = "76b152f152bc3f117ad36b0e6dbab94dffd1385f", features = ["compiler"] }
+lo-policy-journal = { git = "https://github.com/f1b0-gh/lo-commons.git", rev = "ae60f1c18631195598861f74a7d40c25f472a451" }
+lo-storage-slatedb = { git = "https://github.com/f1b0-gh/lo.git", rev = "701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68", features = ["policy", "record-protection"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+
+[package]
+name = "sqlguard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std"], optional = true }
+sqlparser = { version = "=0.64.0", features = ["visitor"] }
+serde.workspace = true
+serde_json.workspace = true
+lo-pdp = { workspace = true, optional = true }
+sqlguard-policy = { path = "crates/sqlguard-policy", optional = true }
+libwildcard = { version = "=0.2.3", default-features = false, features = ["hot", "puffin"], optional = true }
+
+[features]
+wildcard-search = ["dep:libwildcard"]
+policy-compiler = ["dep:lo-pdp", "dep:sqlguard-policy"]
+managed-policy = ["dep:chrono", "policy-compiler", "sqlguard-policy/managed"]
+
+[dev-dependencies]
+lo-pdp-sdk.workspace = true
+lo-policy-journal.workspace = true
+lo-storage-slatedb.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[[bin]]
+name = "sql-scope"
+path = "src/main.rs"
+
+[[example]]
+name = "managed-query"
+required-features = ["managed-policy"]
+
+[[example]]
+name = "search-group-plans"
+required-features = ["wildcard-search"]
+
+[[example]]
+name = "search-identity-plans"
+required-features = ["wildcard-search"]
+
+[[example]]
+name = "search-segment-plans"
+required-features = ["wildcard-search"]
+
+[[example]]
+name = "segment-group-plans"
+required-features = ["wildcard-search"]
+
+# Match the object-store and signature types used by the pinned LO policy store.
+[patch.crates-io]
+slh-dsa = { git = "https://github.com/f1b0-gh/lo.git", rev = "701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68" }
+object_store = { git = "https://github.com/f1b0-gh/lo-commons.git", rev = "ae60f1c18631195598861f74a7d40c25f472a451" }
+
+[profile.dev]
+debug = 0
