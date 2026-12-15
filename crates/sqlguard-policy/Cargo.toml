@@ -2,8 +2,8 @@
 name = "sqlguard-policy"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 license = "Apache-2.0"
+publish = ["kellnr"]
 
 [features]
 default = []

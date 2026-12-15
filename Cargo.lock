@@ -1446,12 +1446,14 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 [[package]]
 name = "lo-crypto-profiles"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "62977984d36557005f4bc354f90388f5a9f542439058d26d86b09742913e8711"
 
 [[package]]
 name = "lo-kernel"
-version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
+version = "0.1.1"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "c8de1ce21c1d4ac36fdae3c206892f67d728fed0c4b1120c8be639b750d97d35"
 dependencies = [
  "lo-crypto-profiles",
  "slh-dsa",
@@ -1462,7 +1464,8 @@ dependencies = [
 [[package]]
 name = "lo-parser"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "90fc5b7bbf437a69b1e7f62339a719103ae1d7a2f7724f6b49149483c7507e2e"
 dependencies = [
  "lo-parser-json",
 ]
@@ -1470,7 +1473,8 @@ dependencies = [
 [[package]]
 name = "lo-parser-json"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "d165e5ce08cdd8d19ac6ce833f62e2193ce3e415a6f5a7e994518edacbca4498"
 dependencies = [
  "serde",
  "serde_json",
@@ -1479,7 +1483,8 @@ dependencies = [
 [[package]]
 name = "lo-pdp"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "4059dc874768af7c4cdbcbe9724bb2d943723f237ae958e0827abc1997798171"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -1490,7 +1495,8 @@ dependencies = [
 [[package]]
 name = "lo-pdp-sdk"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/gnap.git?rev=76b152f152bc3f117ad36b0e6dbab94dffd1385f#76b152f152bc3f117ad36b0e6dbab94dffd1385f"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "f62c288d60cfef61681769c45b9f169a28ab9ea9ea466dcb2a61b53bf0a48273"
 dependencies = [
  "lo-parser",
  "lo-pdp",
@@ -1504,17 +1510,21 @@ dependencies = [
 [[package]]
 name = "lo-policy-journal"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "6632c1b1ef15d4bd12c40e8cd091160a770c408ddd18a153f3035d99a0c618b5"
 dependencies = [
+ "object_store",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "tokio",
 ]
 
 [[package]]
 name = "lo-sharedlog"
-version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+version = "0.1.1"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "393ce7607797015a714186b57e85523c455af93d89591f74a27fcde4c184fe2b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1524,7 +1534,8 @@ dependencies = [
 [[package]]
 name = "lo-storage"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "654561b4f6817f9c3701b5871131d43f561b5a0cf4dc791e4d4c1c218a9618f2"
 dependencies = [
  "lo-kernel",
  "lo-sharedlog",
@@ -1536,21 +1547,39 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-core"
-version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+version = "0.1.1"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "7e1601206adc1af27a18acf5eb59712fc31ea4ecf41af8984bf706a69555a64c"
 dependencies = [
  "serde",
 ]
 
 [[package]]
-name = "lo-storage-slate-core"
+name = "lo-storage-ha"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "e45662ea0f795e5b68e89ab13a9ddc988cb41a76f9d0ec54dc3ba4de6abe8e54"
+dependencies = [
+ "lo-storage-core",
+ "object_store",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "lo-storage-slate-core"
+version = "0.1.1"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "ca126366f1d7fbc13f55121aebaaa60f6eb66f268a565393448910f2b2d6e279"
 dependencies = [
  "futures-util",
  "lo-policy-journal",
  "lo-sharedlog",
  "lo-storage-core",
+ "lo-storage-ha",
  "ring",
  "serde",
  "serde_json",
@@ -1563,8 +1592,9 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-slatedb"
-version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
+version = "0.1.1"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "0a1463ca718fbd107c6e024a1ca6ce85b38af0b18b01bcac6770f73aed642459"
 dependencies = [
  "lo-policy-journal",
  "lo-sharedlog",
@@ -1786,7 +1816,8 @@ dependencies = [
 [[package]]
 name = "object_store"
 version = "0.14.2"
-source = "git+https://github.com/f1b0-gh/lo-commons.git?rev=ae60f1c18631195598861f74a7d40c25f472a451#ae60f1c18631195598861f74a7d40c25f472a451"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "d575030e3baf854e31a1d3567487ca2cedc1fb27f55bd5e768349e929478fade"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1916,7 +1947,7 @@ dependencies = [
 
 [[package]]
 name = "pg_ursus_sqlguard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "futures-util",
@@ -1954,9 +1985,9 @@ checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -2427,9 +2458,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -2437,18 +2468,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2715,7 +2746,8 @@ dependencies = [
 [[package]]
 name = "slh-dsa"
 version = "0.1.0"
-source = "git+https://github.com/f1b0-gh/lo.git?rev=701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68#701bb6ae3ecc2400ffb036d3fa4762a2ad9e9a68"
+source = "sparse+https://crates.gnappy.org/api/v1/crates/"
+checksum = "85b8c33757dcb38adf506628a919e54e59dd550f13f9e908b19d1d57399de108"
 dependencies = [
  "digest 0.11.3",
  "hmac 0.13.0",
@@ -2766,7 +2798,7 @@ checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "sqlguard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "libwildcard",
@@ -2783,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "sqlguard-policy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lo-pdp",
  "lo-pdp-sdk",
