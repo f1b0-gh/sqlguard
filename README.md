@@ -2,7 +2,23 @@
 
 SQLGuard compiles restricted, read-only analyst SQL over the logical `logs` relation. It resolves column references, applies trusted row and time restrictions at each base scan, and caps the result. It supports PostgreSQL and ClickHouse. The calling application supplies the permitted schema and scopes, binds the time window, and enforces current authority, native read-only access and result delivery.
 
-## Released PostgreSQL adapter
+## Kellnr packages
+
+Use the crate that matches your integration.
+
+| Crate | Use |
+| --- | --- |
+| `sqlguard` | Compile read-only SQL with caller-supplied row and time scopes. |
+| `sqlguard-policy` | Translate supported policy conditions into SQL. Enable `managed` to load a managed policy layer. |
+| `pg_ursus_sqlguard` | Execute a governed query on PostgreSQL 19 with `pg_ursus` and the Ursus page engine. |
+
+```sh
+cargo add sqlguard@=0.1.1 --registry kellnr
+```
+
+Replace the package name in this command to install either adapter. The PostgreSQL adapter README describes its extension and policy prerequisites. [Adapter guide](crates/pg_ursus_sqlguard/README.md)
+
+## PostgreSQL adapter 0.1.0 from GitHub
 
 The GitHub release `pg_ursus_sqlguard-v0.1.0` contains the host-side adapter and
 its locked SQLGuard workspace. With read access to this repository, select it
@@ -18,8 +34,7 @@ database extension and page engine separately. The source archive has SHA-256
 Download the archive and `SHA256SUMS` from the [release](https://github.com/f1b0-gh/sqlguard/releases/tag/pg_ursus_sqlguard-v0.1.0)
 and run `sha256sum --check SHA256SUMS`. [Tagged adapter API](https://github.com/f1b0-gh/sqlguard/blob/pg_ursus_sqlguard-v0.1.0/crates/pg_ursus_sqlguard/README.md)
 
-The compiler APIs below use the repository source. The three workspace packages
-are distributed through Git or the tagged source archive.
+The tagged source archive reproduces the 0.1.0 workspace.
 
 ## Rust API
 

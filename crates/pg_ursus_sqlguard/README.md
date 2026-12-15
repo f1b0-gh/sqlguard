@@ -18,7 +18,7 @@ The host constructs `QueryAccess` from its independent authorization decision. I
 Add the adapter to the Rust application that owns the analyst connection. Its Git dependency uses SQLGuard’s private repository and the adapter’s own release tag.
 
 ```sh
-cargo add pg_ursus_sqlguard --git https://github.com/f1b0-gh/sqlguard.git --tag pg_ursus_sqlguard-v0.1.0
+cargo add pg_ursus_sqlguard@=0.1.1 --registry kellnr
 ```
 
 This release targets PostgreSQL 19 with `pg_ursus` 0.1.3 and the governed PGU2 service in `ursus-page-v0.1.0`. Install the extension in the analyst database. The application links the Rust adapter. [PostgreSQL extension](https://github.com/f1b0-gh/ursus/releases/tag/pg_ursus-v0.1.3) · [Ursus page engine](https://github.com/f1b0-gh/ursus/releases/tag/ursus-page-v0.1.0)
