@@ -85,3 +85,5 @@ cargo test --locked --workspace --all-features -j2
 ```
 
 The default library uses sqlparser and Serde without the policy SDK or search-index backend. Building the workspace tests also resolves the pinned LO policy and storage dependencies. Cargo consumers can depend on the `sqlguard` and `sqlguard-policy` packages from the same Git revision. The full workspace lock uses the two LO dependency patches in the root manifest. Cargo reads patches from the consuming workspace root. To reproduce the reviewed managed and test graph, copy `[patch.crates-io]` from SQLGuard’s [workspace manifest](Cargo.toml) at the revision used by the application. [Source and license](PROVENANCE.md)
+
+[Rust crate reference](docs/rust-crates.md)
