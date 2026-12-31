@@ -15,7 +15,7 @@ pub fn index_with(
     field_id: i32,
     bounds: Option<(i64, i64)>,
     path: &str,
-) -> Result<SearchIndex, String> {
+) -> Result<SearchIndex, sqlguard::Error> {
     index_variant(field_id, bounds, path, |_| {}, 42)
 }
 pub fn index_variant(
@@ -24,7 +24,7 @@ pub fn index_variant(
     path: &str,
     update: impl FnOnce(&mut Binding),
     snapshot: i64,
-) -> Result<SearchIndex, String> {
+) -> Result<SearchIndex, sqlguard::Error> {
     let mut files = NgramIndexBuilder::new(&View::ALL, 8192);
     let f = files.add_file(path);
     files.add_value(f, b"powershell");

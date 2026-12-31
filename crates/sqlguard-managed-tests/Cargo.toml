@@ -1,0 +1,29 @@
+[package]
+name = "sqlguard-managed-tests"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+managed-policy = ["sqlguard/managed-policy", "sqlguard-policy/managed"]
+wildcard-search = ["sqlguard/wildcard-search"]
+
+[dev-dependencies]
+sqlguard = { path = "../.." }
+sqlguard-policy = { path = "../sqlguard-policy" }
+lo-pdp.workspace = true
+lo-pdp-sdk.workspace = true
+lo-policy-journal.workspace = true
+lo-storage-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlparser = { version = "=0.64.0", features = ["visitor"] }
+tokio = { workspace = true, features = ["time"] }
+
+[[test]]
+name = "managed_policy"
+required-features = ["managed-policy"]
+
+[[example]]
+name = "managed-query"
+required-features = ["managed-policy"]

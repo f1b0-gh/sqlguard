@@ -1,6 +1,8 @@
 //! Bounded read-only SQL. Trusted scopes restrict every base relation, not the
 //! final result. This is a query admission layer, not a general SQL sandbox or PDP.
 mod columns;
+mod error;
+pub use error::{Budget, Denial, Error, ErrorKind, Unsupported};
 mod logical;
 mod logical_policy;
 pub use logical::{RowFilter, render_effective_sql};
@@ -30,9 +32,9 @@ use sqlparser::{
     dialect::{ClickHouseDialect, Dialect, PostgreSqlDialect},
     parser::Parser,
 };
-use std::{collections::HashSet, ops::ControlFlow};
+use std::{collections::HashMap, ops::ControlFlow};
 
-type Result<T> = std::result::Result<T, String>;
+type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Scope {
     pub host_group: String,
@@ -48,6 +50,7 @@ pub enum Engine {
 #[derive(Debug, Serialize)]
 pub struct Compiled {
     pub sql: String,
+    /// Direct `logs` scans rewritten in the syntax tree, before CTE expansion.
     pub sources: usize,
     /// Logical dependencies resolved before trusted row predicates are injected.
     pub input_columns: Vec<String>,
@@ -61,14 +64,14 @@ pub struct Compiled {
 /// snippets are accepted as authorization. Empty scope means false.
 pub fn predicate(scopes: &[Scope]) -> Result<String> {
     if scopes.len() > 64 {
-        return Err("Too many policy scopes".into());
+        return Err(Budget::Scopes.into());
     }
     let mut terms = Vec::new();
     for scope in scopes {
         if !["dmz", "data"].contains(&scope.host_group.as_str())
             || !["hot", "cold"].contains(&scope.tier.as_str())
         {
-            return Err("Scope outside the fixture policy domain".into());
+            return Err(Denial::ScopeDomain.into());
         }
         terms.push(format!(
             "(host_group = '{}' AND tier = '{}')",
@@ -88,16 +91,14 @@ fn parse(sql: &str, engine: Engine) -> Result<Box<Query>> {
     };
     let mut statements = Parser::new(dialect)
         .with_recursion_limit(32)
-        .try_with_sql(sql)
-        .map_err(|e| e.to_string())?
-        .parse_statements()
-        .map_err(|e| e.to_string())?;
+        .try_with_sql(sql)?
+        .parse_statements()?;
     if statements.len() != 1 {
-        return Err("Submit exactly one SELECT query".into());
+        return Err(Unsupported::StatementCount.into());
     }
     match statements.remove(0) {
         Statement::Query(q) => Ok(q),
-        _ => Err("Only SELECT queries are allowed".into()),
+        _ => Err(Unsupported::Statement.into()),
     }
 }
 fn ident(id: &Ident, engine: Engine) -> Result<String> {
@@ -111,7 +112,7 @@ fn ident(id: &Ident, engine: Engine) -> Result<String> {
             .value
             .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
     {
-        return Err("Unsupported identifier".into());
+        return Err(Unsupported::Identifier.into());
     }
     Ok(
         if id.quote_style.is_some() || matches!(engine, Engine::ClickHouse) {
@@ -123,12 +124,10 @@ fn ident(id: &Ident, engine: Engine) -> Result<String> {
 }
 fn name(value: &ObjectName, engine: Engine) -> Result<String> {
     if value.0.len() != 1 {
-        return Err(
-            "Use the logical logs relation; qualified sources/functions are not allowed".into(),
-        );
+        return Err(Unsupported::QualifiedName.into());
     }
     ident(
-        value.0[0].as_ident().ok_or("Unsupported identifier")?,
+        value.0[0].as_ident().ok_or(Unsupported::Identifier)?,
         engine,
     )
 }
@@ -136,7 +135,7 @@ fn alias(value: &Option<TableAlias>, engine: Engine) -> Result<()> {
     if let Some(a) = value {
         ident(&a.name, engine)?;
         if !a.columns.is_empty() || a.at.is_some() {
-            return Err("Column-list aliases are not supported".into());
+            return Err(Unsupported::ColumnListAlias.into());
         }
     }
     Ok(())
@@ -170,14 +169,19 @@ pub fn compile(sql: &str, scopes: &[Scope], engine: Engine) -> Result<Compiled> 
 
 fn input_query(sql: &str, engine: Engine) -> Result<Box<Query>> {
     if sql.len() > 16384 {
-        return Err("SQL is limited to 16 KiB".into());
+        return Err(Budget::SqlBytes.into());
     }
     // sqlparser's generic formatter does not restore ClickHouse backslash
     // escapes. Keep this profile closed until a dialect serializer is qualified.
     if matches!(engine, Engine::ClickHouse) && sql.contains('\\') {
-        return Err("Backslash escapes are not supported by the ClickHouse SQL profile".into());
+        return Err(Unsupported::ClickHouseEscape.into());
     }
     let query = parse(sql, engine)?;
+    // Count the original FROM/JOIN factors before resolution or trusted rewrites.
+    // This also visits unused definitions, which expansion alone would miss.
+    if query.visit(&mut SourceReferences(0)).is_break() {
+        return Err(Budget::SourceReferences.into());
+    }
     #[cfg(feature = "wildcard-search")]
     wildcard::validate(&query, engine)?;
     Ok(query)
@@ -192,9 +196,9 @@ pub fn validate(sql: &str, engine: Engine) -> Result<()> {
         engine,
         sources: 0,
     };
-    guard.query(&mut query, &HashSet::new(), 0)?;
+    guard.query(&mut query, &HashMap::new(), 0)?;
     if guard.sources == 0 {
-        return Err("Query must read the logical logs relation".into());
+        return Err(Unsupported::MissingLogSource.into());
     }
     Ok(())
 }
@@ -280,23 +284,23 @@ fn compile_scoped_branches(
     branches: &[Option<Expr>],
 ) -> Result<Compiled> {
     if branches.is_empty() || branches.len() > 32 {
-        return Err("Scoped branches exceed budget".into());
+        return Err(Budget::Branches.into());
     }
     let mut query = input_query(sql, engine)?;
     let required_columns = columns::resolve(&mut query, access, engine)?;
     // A row-count/literal query needs no data column in its derived projection.
     let projection = projection(&required_columns);
     let bounds = time_bounds(engine);
-    // PostgreSQL may flatten a derived table and evaluate an analyst's throwing
-    // predicate on a forbidden row. OFFSET 0 fences the complete authorized scan.
-    let barrier = match engine {
-        Engine::Postgres | Engine::PostgresWildcard => " OFFSET 0",
-        Engine::ClickHouse => "",
+    let scan = match engine {
+        // OFFSET 0 prevents flattening the restricted PostgreSQL scan.
+        Engine::Postgres | Engine::PostgresWildcard => {
+            format!("SELECT {projection} FROM {source} WHERE ({rights}) AND {bounds} OFFSET 0")
+        }
+        Engine::ClickHouse => {
+            format!("SELECT (({rights}) AND {bounds}) AS __soc_allowed, {projection} FROM {source}")
+        }
     };
-    let mut restricted = parse(
-        &format!("SELECT {projection} FROM {source} WHERE ({rights}) AND {bounds}{barrier}"),
-        engine,
-    )?;
+    let mut restricted = parse(&scan, engine)?;
     let template = restricted.body.clone();
     let mut bodies = Vec::with_capacity(branches.len());
     for extra in branches {
@@ -304,18 +308,19 @@ fn compile_scoped_branches(
         if let Some(extra) = extra
             && let SetExpr::Select(select) = body.as_mut()
         {
-            select.selection = Some(Expr::BinaryOp {
-                left: Box::new(Expr::Nested(Box::new(
-                    select.selection.take().ok_or("Missing scope predicate")?,
-                ))),
-                op: BinaryOperator::And,
-                right: Box::new(Expr::Nested(Box::new(extra.clone()))),
+            select.selection = Some(match select.selection.take() {
+                Some(predicate) => Expr::BinaryOp {
+                    left: Box::new(Expr::Nested(Box::new(predicate))),
+                    op: BinaryOperator::And,
+                    right: Box::new(Expr::Nested(Box::new(extra.clone()))),
+                },
+                None => extra.clone(),
             });
         }
         bodies.push(body);
     }
     let mut bodies = bodies.into_iter();
-    let mut body = bodies.next().ok_or("Missing scoped branch")?;
+    let mut body = bodies.next().ok_or(Unsupported::MissingBranch)?;
     for right in bodies {
         body = Box::new(SetExpr::SetOperation {
             op: SetOperator::Union,
@@ -325,6 +330,9 @@ fn compile_scoped_branches(
         });
     }
     restricted.body = body;
+    if matches!(engine, Engine::ClickHouse) {
+        restricted = clickhouse_scan(restricted, &required_columns)?;
+    }
     let (sources, limit) = guard_query(&mut query, &restricted, engine)?;
     let logical_template = if matches!(engine, Engine::Postgres | Engine::PostgresWildcard)
         && source == "logs.events_ice_v"
@@ -338,7 +346,7 @@ fn compile_scoped_branches(
     wildcard::rewrite(&mut query, engine)?;
     let sql = render_sql(query.as_mut(), engine);
     if sql.len() > 1_048_576 {
-        return Err("Rewritten SQL exceeds output budget".into());
+        return Err(Budget::RewrittenSqlBytes.into());
     }
     Ok(Compiled {
         sql,
@@ -347,6 +355,55 @@ fn compile_scoped_branches(
         row_limit: limit,
         logical_template,
     })
+}
+
+/// Make every analyst-visible value depend on the trusted row decision.
+/// arrayJoin emits one tuple for an authorized row and no tuple otherwise.
+/// The redundant WHERE enables pruning. The UInt64-max LIMIT blocks predicate
+/// pushdown on Antalya 26.8.34.20001 across the complete scan, including UNIONs.
+fn clickhouse_scan(scan: Box<Query>, required: &[String]) -> Result<Box<Query>> {
+    let fields = if required.is_empty() {
+        vec!["__soc_row".to_owned()]
+    } else {
+        required
+            .iter()
+            .map(|name| Ident::with_quote('"', name).to_string())
+            .collect()
+    };
+    let mut rows = parse(
+        &format!(
+            "SELECT arrayJoin(if(__soc_allowed, [tuple({})], [])) AS __soc_tuple
+             FROM (SELECT 1) AS __soc_source WHERE __soc_allowed LIMIT 18446744073709551615",
+            fields.join(", ")
+        ),
+        Engine::ClickHouse,
+    )?;
+    *derived_input(&mut rows)? = scan;
+    let projection = fields
+        .iter()
+        .enumerate()
+        .map(|(i, field)| format!("tupleElement(__soc_tuple, {}) AS {field}", i + 1))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut visible = parse(
+        &format!("SELECT {projection} FROM (SELECT 1) AS __soc_rows"),
+        Engine::ClickHouse,
+    )?;
+    *derived_input(&mut visible)? = rows;
+    Ok(visible)
+}
+
+/// Return the placeholder in a compiler-created SELECT ... FROM (SELECT 1).
+fn derived_input(wrapper: &mut Query) -> Result<&mut Box<Query>> {
+    if let SetExpr::Select(select) = wrapper.body.as_mut()
+        && let Some(TableWithJoins {
+            relation: TableFactor::Derived { subquery, .. },
+            ..
+        }) = select.from.first_mut()
+    {
+        return Ok(subquery);
+    }
+    Err(Unsupported::MissingBranch.into())
 }
 
 /// Render a validated AST. sqlparser's generic quoted-string formatter accepts
@@ -384,25 +441,40 @@ fn projection(required_columns: &[String]) -> String {
     }
 }
 
+fn literal_limit(limit: &LimitClause, maximum: u64) -> Result<u64> {
+    let literal = match limit {
+        LimitClause::LimitOffset {
+            limit: Some(Expr::Value(value)),
+            offset: None,
+            limit_by,
+        } if limit_by.is_empty() => &value.value,
+        _ => {
+            return Err(Unsupported::LimitClause.into());
+        }
+    };
+    match literal {
+        Value::Number(n, _) if n.bytes().all(|b| b.is_ascii_digit()) => n
+            .parse::<u64>()
+            .ok()
+            .filter(|&value| value <= maximum)
+            .ok_or(Error::BudgetExceeded(Budget::Limit { maximum })),
+        _ => Err(Unsupported::LimitValue.into()),
+    }
+}
+
 fn guard_query(query: &mut Box<Query>, restricted: &Query, engine: Engine) -> Result<(usize, u64)> {
     let mut guard = Guard {
         restricted: Box::new(restricted.clone()),
         engine,
         sources: 0,
     };
-    guard.query(query, &HashSet::new(), 0)?;
+    guard.query(query, &HashMap::new(), 0)?;
     if guard.sources == 0 {
-        return Err("Query must read the logical logs relation".into());
+        return Err(Unsupported::MissingLogSource.into());
     }
     let limit = match &query.limit_clause {
-        Some(LimitClause::LimitOffset {
-            limit: Some(Expr::Value(value)),
-            ..
-        }) => match &value.value {
-            Value::Number(n, _) => n.parse::<u64>().map_err(|_| "Invalid LIMIT")?.min(201),
-            _ => return Err("Invalid LIMIT".into()),
-        },
-        _ => 201,
+        Some(limit) => literal_limit(limit, 10_000)?.min(201),
+        None => 201,
     };
     query.limit_clause = Some(LimitClause::LimitOffset {
         limit: Some(Expr::Value(Value::Number(limit.to_string(), false).into())),
@@ -423,27 +495,54 @@ fn global_set_clauses(query: &mut Query, engine: Engine) -> Result<()> {
             && (query.order_by.is_some() || query.limit_clause.is_some()))
     {
         let mut wrapper = parse("SELECT * FROM (SELECT 1) AS __soc_set", engine)?;
-        if let SetExpr::Select(select) = wrapper.body.as_mut()
-            && let TableFactor::Derived { subquery, .. } = &mut select.from[0].relation
-        {
-            match query.body.as_mut() {
-                SetExpr::Query(inner) => std::mem::swap(subquery, inner),
-                _ => std::mem::swap(&mut subquery.body, &mut query.body),
-            }
+        let subquery = derived_input(&mut wrapper)?;
+        match query.body.as_mut() {
+            SetExpr::Query(inner) => std::mem::swap(subquery, inner),
+            _ => std::mem::swap(&mut subquery.body, &mut query.body),
         }
         query.body = wrapper.body;
     }
     Ok(())
 }
+
+const MAX_SOURCES: usize = 8;
+
+struct SourceReferences(usize);
+
+impl Visitor for SourceReferences {
+    type Break = ();
+
+    fn pre_visit_table_factor(&mut self, _: &TableFactor) -> ControlFlow<()> {
+        self.0 += 1;
+        if self.0 > MAX_SOURCES {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+// Each query returns its cost as if all CTEs were inlined. Keep this separate
+// from the physical rewrite count used by the page adapter and logical replay.
+type CteCosts = HashMap<String, usize>;
+
+fn combine_sources(left: usize, right: usize) -> Result<usize> {
+    let total = left + right; // Both inputs are already bounded by MAX_SOURCES.
+    if total > MAX_SOURCES {
+        return Err(Budget::ExpandedSources.into());
+    }
+    Ok(total)
+}
+
 struct Guard {
     engine: Engine,
     restricted: Box<Query>,
     sources: usize,
 }
 impl Guard {
-    fn query(&mut self, q: &mut Query, parent: &HashSet<String>, depth: usize) -> Result<()> {
+    fn query(&mut self, q: &mut Query, parent: &CteCosts, depth: usize) -> Result<usize> {
         if depth > 16 {
-            return Err("Query nesting limit exceeded".into());
+            return Err(Budget::QueryDepth.into());
         }
         if q.fetch.is_some()
             || !q.locks.is_empty()
@@ -452,12 +551,15 @@ impl Guard {
             || q.format_clause.is_some()
             || !q.pipe_operators.is_empty()
         {
-            return Err("Query settings, locks and output commands are not allowed".into());
+            return Err(Unsupported::QueryClause.into());
         }
         let mut scope = parent.clone();
         if let Some(with) = &mut q.with {
-            if with.recursive || with.cte_tables.len() > 8 {
-                return Err("Recursive or oversized WITH is not supported".into());
+            if with.recursive {
+                return Err(Unsupported::RecursiveWith.into());
+            }
+            if with.cte_tables.len() > 8 {
+                return Err(Budget::CteCount.into());
             }
             for cte in &mut with.cte_tables {
                 let key = ident(&cte.alias.name, self.engine)?;
@@ -466,49 +568,40 @@ impl Guard {
                     || !cte.alias.columns.is_empty()
                     || cte.alias.at.is_some()
                 {
-                    return Err("Unsupported or shadowing CTE".into());
+                    return Err(Unsupported::Cte.into());
                 }
                 // A CTE sees previous definitions, never its own name unless an
                 // outer lexical scope already defined it. Native parse semantics apply.
-                self.query(&mut cte.query, &scope, depth + 1)?;
-                scope.insert(key);
+                let cost = self.query(&mut cte.query, &scope, depth + 1)?;
+                scope.insert(key, cost);
             }
         }
-        self.body(&mut q.body, &scope, depth + 1)?;
+        let cost = self.body(&mut q.body, &scope, depth + 1)?;
         if let Some(order) = &q.order_by {
             if order.interpolate.is_some() {
-                return Err("INTERPOLATE is not supported".into());
+                return Err(Unsupported::Interpolate.into());
             }
             let OrderByKind::Expressions(items) = &order.kind else {
-                return Err("Unsupported ORDER BY".into());
+                return Err(Unsupported::OrderBy.into());
             };
             for item in items {
                 if item.with_fill.is_some()
                     || matches!(item.options.sort, Some(OrderBySort::Using(_)))
                 {
-                    return Err("Unsupported sort modifier".into());
+                    return Err(Unsupported::SortModifier.into());
                 }
                 expression(&item.expr, self.engine)?;
             }
         }
         if let Some(limit) = &q.limit_clause {
-            match limit {
-                LimitClause::LimitOffset {
-                    limit: Some(Expr::Value(value)),
-                    offset: None,
-                    limit_by,
-                } if limit_by.is_empty() => match &value.value {
-                    Value::Number(n, _) if n.parse::<u64>().is_ok_and(|n| n <= 10000) => {}
-                    _ => return Err("LIMIT must be an integer up to 10000".into()),
-                },
-                _ => return Err("Only a literal LIMIT is supported; OFFSET is disabled".into()),
-            }
+            literal_limit(limit, 10_000)?;
         }
-        global_set_clauses(q, self.engine)
+        global_set_clauses(q, self.engine)?;
+        Ok(cost)
     }
-    fn body(&mut self, body: &mut SetExpr, scope: &HashSet<String>, depth: usize) -> Result<()> {
+    fn body(&mut self, body: &mut SetExpr, scope: &CteCosts, depth: usize) -> Result<usize> {
         if depth > 24 {
-            return Err("Query nesting limit exceeded".into());
+            return Err(Budget::QueryDepth.into());
         }
         match body {
             SetExpr::Query(q) => self.query(q, scope, depth + 1),
@@ -522,10 +615,12 @@ impl Guard {
                     set_quantifier,
                     SetQuantifier::All | SetQuantifier::Distinct | SetQuantifier::None
                 ) {
-                    return Err("Unsupported set quantifier".into());
+                    return Err(Unsupported::SetQuantifier.into());
                 }
-                self.body(left, scope, depth + 1)?;
-                self.body(right, scope, depth + 1)
+                combine_sources(
+                    self.body(left, scope, depth + 1)?,
+                    self.body(right, scope, depth + 1)?,
+                )
             }
             SetExpr::Select(s) => {
                 if !s.optimizer_hints.is_empty()
@@ -544,13 +639,13 @@ impl Guard {
                     || s.value_table_mode.is_some()
                     || s.flavor != SelectFlavor::Standard
                 {
-                    return Err("Unsupported SELECT clause".into());
+                    return Err(Unsupported::SelectClause.into());
                 }
                 if s.distinct
                     .as_ref()
                     .is_some_and(|d| !matches!(d, Distinct::Distinct))
                 {
-                    return Err("DISTINCT ON is not supported".into());
+                    return Err(Unsupported::DistinctOn.into());
                 }
                 for item in &s.projection {
                     match item {
@@ -566,7 +661,7 @@ impl Guard {
                         ) if opts.to_string().is_empty() => {
                             name(n, self.engine)?;
                         }
-                        _ => return Err("Unsupported projection".into()),
+                        _ => return Err(Unsupported::Projection.into()),
                     }
                 }
                 if let Some(e) = &s.selection {
@@ -581,13 +676,15 @@ impl Guard {
                             expression(e, self.engine)?;
                         }
                     }
-                    _ => return Err("Unsupported GROUP BY".into()),
+                    _ => return Err(Unsupported::GroupBy.into()),
                 }
+                let mut cost = 0;
                 for source in &mut s.from {
-                    self.table(&mut source.relation, scope, depth + 1)?;
+                    cost =
+                        combine_sources(cost, self.table(&mut source.relation, scope, depth + 1)?)?;
                     for join in &mut source.joins {
                         if join.global {
-                            return Err("GLOBAL JOIN is not supported".into());
+                            return Err(Unsupported::GlobalJoin.into());
                         }
                         match &join.join_operator {
                             JoinOperator::Join(c)
@@ -603,24 +700,25 @@ impl Guard {
                                         name(c, self.engine)?;
                                     }
                                 }
-                                _ => return Err("Join requires ON or USING".into()),
+                                _ => {
+                                    return Err(Unsupported::JoinConstraint.into());
+                                }
                             },
-                            _ => return Err("Unsupported join".into()),
+                            _ => return Err(Unsupported::Join.into()),
                         }
-                        self.table(&mut join.relation, scope, depth + 1)?;
+                        cost = combine_sources(
+                            cost,
+                            self.table(&mut join.relation, scope, depth + 1)?,
+                        )?;
                     }
                 }
-                Ok(())
+                // A constant SELECT can also be joined or reused as a CTE.
+                Ok(cost.max(1))
             }
-            _ => Err("Only read-only SELECT query bodies are allowed".into()),
+            _ => Err(Unsupported::ReadOnlyBody.into()),
         }
     }
-    fn table(
-        &mut self,
-        table: &mut TableFactor,
-        scope: &HashSet<String>,
-        depth: usize,
-    ) -> Result<()> {
+    fn table(&mut self, table: &mut TableFactor, scope: &CteCosts, depth: usize) -> Result<usize> {
         match table {
             TableFactor::Table {
                 name: n,
@@ -645,15 +743,12 @@ impl Guard {
                     || !index_directives.is_empty()
                     || inheritance.is_some()
                 {
-                    return Err("Table functions, sampling and table modifiers are disabled".into());
+                    return Err(Unsupported::TableModifier.into());
                 }
                 alias(a, self.engine)?;
                 let key = name(n, self.engine)?;
                 if key == "logs" {
                     self.sources += 1;
-                    if self.sources > 8 {
-                        return Err("At most eight log sources per query".into());
-                    }
                     let a = a.clone().or_else(|| {
                         Some(TableAlias {
                             explicit: true,
@@ -668,11 +763,11 @@ impl Guard {
                         alias: a,
                         sample: None,
                     };
-                    Ok(())
-                } else if scope.contains(&key) {
-                    Ok(())
+                    Ok(1)
+                } else if let Some(cost) = scope.get(&key) {
+                    Ok(*cost)
                 } else {
-                    Err("Only logs and lexically visible CTEs may be queried".into())
+                    Err(Denial::Relation.into())
                 }
             }
             TableFactor::Derived {
@@ -684,7 +779,7 @@ impl Guard {
                 alias(a, self.engine)?;
                 self.query(subquery, scope, depth + 1)
             }
-            _ => Err("Unsupported table source".into()),
+            _ => Err(Unsupported::TableSource.into()),
         }
     }
 }
@@ -694,16 +789,14 @@ fn expression(expr: &Expr, engine: Engine) -> Result<()> {
         nodes: usize,
     }
     impl Visitor for Check {
-        type Break = String;
-        fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<String> {
-            ControlFlow::Break(
-                "Expression subqueries are not supported; use a scoped CTE or derived table".into(),
-            )
+        type Break = Error;
+        fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<Error> {
+            ControlFlow::Break(Unsupported::ExpressionSubquery.into())
         }
-        fn pre_visit_expr(&mut self, e: &Expr) -> ControlFlow<String> {
+        fn pre_visit_expr(&mut self, e: &Expr) -> ControlFlow<Error> {
             self.nodes += 1;
             if self.nodes > 512 {
-                return ControlFlow::Break("Expression is too complex".into());
+                return ControlFlow::Break(Budget::ExpressionNodes.into());
             }
             let ok = match e {
                 Expr::Identifier(i) => ident(i, self.engine).is_ok(),
@@ -780,7 +873,7 @@ fn expression(expr: &Expr, engine: Engine) -> Result<()> {
             if ok {
                 ControlFlow::Continue(())
             } else {
-                ControlFlow::Break("Unsupported expression or function in SQL search".into())
+                ControlFlow::Break(Unsupported::Expression.into())
             }
         }
     }

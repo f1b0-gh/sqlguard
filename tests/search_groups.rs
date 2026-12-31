@@ -48,6 +48,13 @@ fn each_disjoint_branch_contains_policy_time_and_exact_query_remains_outside() {
     assert_eq!(q.sql.matches("owner = 'alice'").count(), 2, "{}", q.sql);
     assert_eq!(q.sql.matches("scope_from").count(), 2, "{}", q.sql);
     assert!(q.sql.contains("UNION ALL"));
+    assert!(
+        q.sql.contains(
+            ") AS __soc_source WHERE __soc_allowed LIMIT 18446744073709551615) AS __soc_rows"
+        ),
+        "{}",
+        q.sql
+    );
     assert!(q.sql.contains("__soc_path NOT IN"));
     assert!(q.sql.contains("__soc_generation <>"));
     assert!(

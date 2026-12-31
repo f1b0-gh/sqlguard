@@ -13,6 +13,8 @@ LIMIT 20
 
 With only `event_id` and `ts` allowed, the adapter refuses this query before reading the page. A valid query that finds no events still requires a successful second read. See the [request flow and trust boundaries](ARCHITECTURE.md).
 
+The [adapter error](src/lib.rs) carries a `sqlguard::Error` in `Error::Guard` and an `InvalidCase` in `Error::Invalid`. Match `Error::Invalid(InvalidCase::PageChanged)` when the authorized page changes during execution.
+
 ## Install and check the adapter
 
 Use Rust 1.99.1 and a SQLGuard checkout at `../sqlguard` relative to the application. Follow the [Gitea configuration and access instructions](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#try-the-rust-api) in the application workspace. From the application root, add the adapter and the crate that provides `Scope`.

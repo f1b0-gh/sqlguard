@@ -13,11 +13,20 @@ struct Request {
     policy: Input,
     mapping: BTreeMap<String, String>,
 }
+
+#[derive(Debug, thiserror::Error)]
+enum RequestError {
+    #[error("Input budget exceeded")]
+    InputBudget,
+    #[error("Output budget exceeded")]
+    OutputBudget,
+}
+
 fn run() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     io::stdin().take(131073).read_to_end(&mut bytes)?;
     if bytes.len() > 131072 {
-        return Err("Input budget exceeded".into());
+        return Err(RequestError::InputBudget.into());
     }
     let request: Request = serde_json::from_slice(&bytes)?;
     let program = compile(&request.policy)?;
@@ -26,7 +35,7 @@ fn run() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let output = serde_json::to_vec(&json!({"program":program,"postgres":pg,"clickhouse":ch,
   "authority":"not_established_by_compilation","gateway_integration":"not_enabled"}))?;
     if output.len() > 262144 {
-        return Err("Output budget exceeded".into());
+        return Err(RequestError::OutputBudget.into());
     }
     Ok(output)
 }

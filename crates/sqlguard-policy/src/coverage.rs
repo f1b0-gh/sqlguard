@@ -23,9 +23,33 @@ pub enum Coverage {
     Unknown,
 }
 
+/// Why two row domains could not be compared.
+#[derive(Debug, thiserror::Error, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DomainError {
+    #[error("Row domains use different resource types")]
+    ResourceType,
+    #[error("Equality basis overflow")]
+    EqualityOverflow,
+    #[error("A complete nonempty policy selection is required")]
+    MissingSelection,
+    #[error("Too many mandatory policy layers")]
+    LayerCount,
+    #[error("Mandatory layers disagree on schema or fixed request")]
+    InconsistentLayers,
+    #[error("Missing policy evaluator")]
+    MissingEvaluator,
+    #[error("Invalid equality assignment")]
+    Assignment,
+    #[error("Invalid equality value")]
+    Value,
+    #[error("Invalid equality field")]
+    Field,
+}
+
 #[derive(Debug)]
 pub enum Error {
-    Domain(&'static str),
+    Domain(DomainError),
     Compilation(CompileError),
     Policy(lo_pdp::Error),
     Input(Box<dyn std::error::Error + Send + Sync>),
@@ -33,7 +57,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Domain(message) => f.write_str(message),
+            Self::Domain(reason) => reason.fmt(f),
             Self::Compilation(_) => f.write_str("Unsupported row-domain compilation"),
             Self::Policy(_) => f.write_str("Row-domain evaluation failed"),
             Self::Input(_) => f.write_str("Invalid row-domain input"),
@@ -43,7 +67,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Domain(_) => None,
+            Self::Domain(reason) => Some(reason),
             Self::Compilation(error) => Some(error),
             Self::Policy(error) => Some(error),
             Self::Input(error) => Some(error.as_ref()),
@@ -78,7 +102,7 @@ fn compare_bounded(
         return Ok(Coverage::Unknown);
     };
     if original.resource.type_name() != current.resource.type_name() {
-        return Err(Error::Domain("Row domains use different resource types"));
+        return Err(Error::Domain(DomainError::ResourceType));
     }
     let names = original
         .fields
@@ -98,7 +122,7 @@ fn compare_bounded(
         let value = format!("__lookout_coverage_other_{candidate}");
         candidate = candidate
             .checked_add(1)
-            .ok_or(Error::Domain("Equality basis overflow"))?;
+            .ok_or(Error::Domain(DomainError::EqualityOverflow))?;
         if !values.contains(&value) {
             values.push(value);
         }
@@ -150,11 +174,11 @@ impl Domain {
         deadline: Instant,
         literals: &mut BTreeSet<String>,
     ) -> Result<Option<Self>, Error> {
-        let first = inputs.first().ok_or(Error::Domain(
-            "A complete nonempty policy selection is required",
-        ))?;
+        let first = inputs
+            .first()
+            .ok_or(Error::Domain(DomainError::MissingSelection))?;
         if inputs.len() > 32 {
-            return Err(Error::Domain("Too many mandatory policy layers"));
+            return Err(Error::Domain(DomainError::LayerCount));
         }
         let mut fields = BTreeMap::new();
         let mut policies = Vec::new();
@@ -163,9 +187,7 @@ impl Domain {
                 return Ok(None);
             }
             if input.schema != first.schema || !same_request(&input.request, &first.request) {
-                return Err(Error::Domain(
-                    "Mandatory layers disagree on schema or fixed request",
-                ));
+                return Err(Error::Domain(DomainError::InconsistentLayers));
             }
             // The existing compiler admits only the finite equality fragment.
             // Its schema proof also refuses policy-error domains, even if a
@@ -203,7 +225,7 @@ impl Domain {
         }
         let schema = policies
             .first()
-            .ok_or(Error::Domain("Missing policy evaluator"))?
+            .ok_or(Error::Domain(DomainError::MissingEvaluator))?
             .schema();
         let request = Request::new(
             principal.clone(),
@@ -230,7 +252,7 @@ impl Domain {
         assignment: &[Option<usize>],
     ) -> Result<bool, Error> {
         if names.len() != assignment.len() {
-            return Err(Error::Domain("Invalid equality assignment"));
+            return Err(Error::Domain(DomainError::Assignment));
         }
         let mut attributes = serde_json::Map::new();
         for (name, value) in names.iter().zip(assignment) {
@@ -243,7 +265,7 @@ impl Domain {
                 Some(index) => {
                     let value = values
                         .get(*index)
-                        .ok_or(Error::Domain("Invalid equality value"))?;
+                        .ok_or(Error::Domain(DomainError::Value))?;
                     attributes.insert(name.clone(), Value::String(value.clone()));
                 }
             }
@@ -331,12 +353,12 @@ impl Search<'_> {
             .required
             .get(index)
             .copied()
-            .ok_or(Error::Domain("Invalid equality field"))?
+            .ok_or(Error::Domain(DomainError::Field))?
         {
             *self
                 .assignment
                 .get_mut(index)
-                .ok_or(Error::Domain("Invalid equality field"))? = None;
+                .ok_or(Error::Domain(DomainError::Field))? = None;
             match self.visit(index + 1, fresh)? {
                 Step::Complete => (),
                 stop => return Ok(stop),
@@ -348,7 +370,7 @@ impl Search<'_> {
             *self
                 .assignment
                 .get_mut(index)
-                .ok_or(Error::Domain("Invalid equality field"))? = Some(value);
+                .ok_or(Error::Domain(DomainError::Field))? = Some(value);
             let next = fresh + usize::from(value == self.literal_count + fresh);
             match self.visit(index + 1, next)? {
                 Step::Complete => (),
@@ -505,8 +527,14 @@ mod tests {
             compare(&old, &current, Instant::now()).unwrap(),
             Coverage::Unknown
         );
-        assert!(compare(&[], &current, until()).is_err());
-        assert!(compare(&old, &[], until()).is_err());
+        assert!(matches!(
+            compare(&[], &current, until()),
+            Err(Error::Domain(DomainError::MissingSelection))
+        ));
+        assert!(matches!(
+            compare(&old, &[], until()),
+            Err(Error::Domain(DomainError::MissingSelection))
+        ));
         let unsafe_optional = [input(
             "permit(principal,action,resource) when {resource.b == \"known\"};",
             "bob",

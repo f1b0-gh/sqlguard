@@ -1,6 +1,6 @@
 use lo_pdp::compiler::{FixedRequest, Input, compile};
 use serde_json::json;
-use sqlguard_policy::{Dialect, lower};
+use sqlguard_policy::{Dialect, LowerError, lower};
 use std::collections::BTreeMap;
 fn source(literal: &str) -> Input {
     Input {
@@ -48,7 +48,12 @@ fn missing_or_extra_or_unsafe_mapping_refuses() {
             ("extra".into(), "x".into()),
         ]),
     ] {
-        assert!(lower(&p, &map, Dialect::Postgres).is_err());
+        let expected = if map.len() == 1 {
+            LowerError::InvalidMapping
+        } else {
+            LowerError::IncompleteMapping
+        };
+        assert_eq!(lower(&p, &map, Dialect::Postgres).unwrap_err(), expected);
     }
 }
 
@@ -65,9 +70,9 @@ fn expanded_fixed_bindings_cannot_exhaust_sql_output_budget() {
     let program = compile(&input).unwrap();
     let mapping = BTreeMap::from([("owner".into(), "owner".into())]);
     for dialect in [Dialect::Postgres, Dialect::ClickHouse] {
-        assert_eq!(
-            lower(&program, &mapping, dialect).unwrap_err(),
-            "SQL lowering exceeds budget"
-        );
+        assert!(matches!(
+            lower(&program, &mapping, dialect),
+            Err(LowerError::BudgetExceeded)
+        ));
     }
 }

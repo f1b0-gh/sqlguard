@@ -1,6 +1,8 @@
 //! Typed policy integration. A plan carries unresolved runtime obligations;
 //! compiling it does not authorize execution or dropping its error probe.
-use crate::{ColumnAccess, Compiled, Engine, Requirements, Scope};
+#[cfg(feature = "managed-policy")]
+use crate::Unsupported;
+use crate::{ColumnAccess, Compiled, Denial, Engine, Requirements, Result, Scope};
 use lo_pdp::compiler::Program;
 use serde::Serialize;
 use sqlguard_policy::{Dialect, SqlPlan, lower};
@@ -21,7 +23,7 @@ pub fn compile(
     forbidden: &[String],
     program: &Program,
     mapping: &BTreeMap<String, String>,
-) -> Result<PolicyQuery, String> {
+) -> Result<PolicyQuery> {
     let policy = lower(
         program,
         mapping,
@@ -44,7 +46,7 @@ pub fn compile_managed(
     native: &ColumnAccess,
     forbidden: &[String],
     managed: &sqlguard_policy::managed::ManagedSqlPolicy,
-) -> Result<PolicyQuery, String> {
+) -> Result<PolicyQuery> {
     let dialect = match engine {
         Engine::Postgres | Engine::PostgresWildcard => Dialect::Postgres,
         Engine::ClickHouse => Dialect::ClickHouse,
@@ -73,15 +75,13 @@ pub fn compile_managed_wildcard(
     forbidden: &[String],
     managed: &sqlguard_policy::managed::ManagedSqlPolicy,
     non_null: &std::collections::BTreeSet<String>,
-) -> Result<PolicyQuery, String> {
+) -> Result<PolicyQuery> {
     if !matches!(engine, Engine::Postgres)
         || non_null
             .iter()
             .any(|name| !managed.mapping().values().any(|column| column == name))
     {
-        return Err(
-            "Wildcard compilation requires PostgreSQL and mapped native schema evidence".into(),
-        );
+        return Err(Unsupported::WildcardPolicy.into());
     }
     let mut policy = managed.plan(Dialect::Postgres).clone();
     policy.allow_sql = simplify_allow(&policy.allow_sql, non_null)?;
@@ -97,20 +97,17 @@ pub fn compile_managed_wildcard(
 }
 
 #[cfg(feature = "managed-policy")]
-fn simplify_allow(
-    allow: &str,
-    non_null: &std::collections::BTreeSet<String>,
-) -> Result<String, String> {
+fn simplify_allow(allow: &str, non_null: &std::collections::BTreeSet<String>) -> Result<String> {
     use sqlparser::ast::*;
     use std::ops::ControlFlow;
     let mut query = crate::parse(&format!("SELECT 1 WHERE {allow}"), Engine::Postgres)?;
     let SetExpr::Select(select) = query.body.as_mut() else {
-        return Err("Invalid generated predicate".into());
+        return Err(Unsupported::GeneratedPredicate.into());
     };
     let expr = select
         .selection
         .as_mut()
-        .ok_or("Missing generated predicate")?;
+        .ok_or(Unsupported::MissingGeneratedPredicate)?;
     fn operand(expr: &Expr, non_null: &std::collections::BTreeSet<String>) -> bool {
         match expr {
             Expr::Nested(e) => operand(e, non_null),
@@ -155,12 +152,12 @@ fn compile_plan(
     forbidden: &[String],
     mapping: &BTreeMap<String, String>,
     mut policy: SqlPlan,
-) -> Result<PolicyQuery, String> {
+) -> Result<PolicyQuery> {
     if mapping
         .values()
         .any(|column| !native.available.contains(column) || !native.allowed.contains(column))
     {
-        return Err("Policy attribute unavailable to the native reader".into());
+        return Err(Denial::PolicyAttribute.into());
     }
     let access = Requirements {
         forbidden_columns: forbidden.to_vec(),

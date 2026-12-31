@@ -95,7 +95,19 @@ fn conjunction_aliases_regex_and_views_are_safe() {
 }
 #[test]
 fn malformed_sidecars_rejected() {
-    assert!(SearchIndex::from_puffin(b"bad", "fixture-generation").is_err());
+    use std::error::Error as _;
+    let Err(err) = SearchIndex::from_puffin(b"bad", "fixture-generation") else {
+        panic!("accepted malformed sidecar");
+    };
+    assert!(matches!(
+        err,
+        sqlguard::Error::Unsupported(sqlguard::Unsupported::IndexFooter { .. })
+    ));
+    assert!(
+        err.source()
+            .unwrap()
+            .is::<libwildcard::puffin::codec::PuffinError>()
+    );
 }
 
 #[test]

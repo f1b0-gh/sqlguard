@@ -1,7 +1,10 @@
 //! Conservative structural qualification of the pinned FDW's remote SELECT.
 //! This proves a bounded row/time implication for supported predicate forms,
 //! not optimizer evaluation order, function safety or plan/execution identity.
-use super::{Engine, Requirements, Result, Scope, parse, predicate};
+use super::{
+    Budget, Denial, Engine, Error, Requirements, Result, Scope, Unsupported, literal_limit, parse,
+    predicate,
+};
 use sqlparser::ast::*;
 use std::{collections::BTreeSet, ops::ControlFlow};
 
@@ -45,10 +48,10 @@ fn validate_source(
     requirements.validate()?;
     predicate(scopes)?;
     if sql.len() > 65536 {
-        return Err("Remote statement exceeds admission budget".into());
+        return Err(Budget::RemoteSqlBytes.into());
     }
     if sql.contains('\\') {
-        return Err("Remote backslash decoding is outside the qualified SQL profile".into());
+        return Err(Unsupported::RemoteEscape.into());
     }
     let query = parse(sql, Engine::ClickHouse)?;
     if query.with.is_some()
@@ -59,23 +62,20 @@ fn validate_source(
         || !query.locks.is_empty()
         || !query.pipe_operators.is_empty()
     {
-        return Err("Unsupported remote query clause".into());
+        return Err(Unsupported::RemoteClause.into());
     }
     let SetExpr::Select(select) = query.body.as_ref() else {
-        return Err("Remote query must be a single SELECT".into());
+        return Err(Unsupported::RemoteSelect.into());
     };
     if select
         .projection
         .iter()
         .any(|item| !matches!(item, SelectItem::UnnamedExpr(_)))
     {
-        return Err(
-            "Remote projections must be explicit expressions without aliases or wildcard modifiers"
-                .into(),
-        );
+        return Err(Unsupported::RemoteProjection.into());
     }
     if select.from.len() != 1 || !select.from[0].joins.is_empty() {
-        return Err("Remote query must have one log source".into());
+        return Err(Unsupported::RemoteSourceCount.into());
     }
     let TableFactor::Table {
         name,
@@ -84,7 +84,7 @@ fn validate_source(
         ..
     } = &select.from[0].relation
     else {
-        return Err("Unsupported remote source".into());
+        return Err(Unsupported::RemoteSource.into());
     };
     let names: Vec<_> = name
         .0
@@ -92,36 +92,30 @@ fn validate_source(
         .map(|n| n.as_ident().map(|i| i.value.as_str()))
         .collect();
     if names != vec![Some("logs"), Some("events_ice_v")] {
-        return Err("Unexpected remote relation".into());
+        return Err(Denial::RemoteRelation.into());
     }
-    match &query.limit_clause {
-        Some(LimitClause::LimitOffset {
-            limit: Some(Expr::Value(v)),
-            offset: None,
-            limit_by,
-        }) if limit_by.is_empty()
-            && matches!(&v.value,Value::Number(n,_) if n.parse::<u64>().is_ok_and(|n|n<=201)) => {}
-        None if wildcard => {}
-        None => return Err("Remote result cap missing".into()),
-        _ => return Err("Remote result cap exceeds contract".into()),
+    if let Some(limit) = &query.limit_clause {
+        literal_limit(limit, 201)?;
+    } else if !wildcard {
+        return Err(Unsupported::MissingRemoteLimit.into());
     }
     let filter = select
         .selection
         .as_ref()
-        .ok_or("Remote restriction missing")?;
+        .ok_or(Denial::MissingRemoteRestriction)?;
     if wildcard {
         // The pinned FDW emits a flat column projection. Exclude table modifiers,
         // grouping, alternate value sources and expression projections.
         let mut columns = Vec::new();
         for item in &select.projection {
             let SelectItem::UnnamedExpr(Expr::Identifier(column)) = item else {
-                return Err("Wildcard scan needs a column projection".into());
+                return Err(Unsupported::WildcardProjection.into());
             };
             if !matches!(
                 column.value.as_str(),
                 "id" | "ts" | "owner" | "message" | "src_ip" | "host_group" | "tier"
             ) {
-                return Err("Unknown wildcard scan column".into());
+                return Err(Unsupported::WildcardColumn.into());
             }
             columns.push(column.to_string());
         }
@@ -131,11 +125,11 @@ fn validate_source(
         );
         if let Some(order) = &query.order_by {
             let OrderByKind::Expressions(items) = &order.kind else {
-                return Err("Unexpected wildcard scan ordering".into());
+                return Err(Unsupported::WildcardOrder.into());
             };
             if query.limit_clause.is_none() || order.interpolate.is_some() || items.iter().any(|item| {
                 !matches!(&item.expr, Expr::Identifier(column) if columns.contains(&column.to_string())) || item.with_fill.is_some() || matches!(item.options.sort,Some(OrderBySort::Using(_)))
-            }) {return Err("Unexpected wildcard scan ordering".into());}
+            }) {return Err(Unsupported::WildcardOrder.into());}
             simple.push(' ');
             simple.push_str(&order.to_string());
         }
@@ -143,7 +137,7 @@ fn validate_source(
             simple.push_str(&limit.to_string());
         }
         if query.to_string() != simple {
-            return Err("Unsupported wildcard remote SELECT shape".into());
+            return Err(Unsupported::WildcardSelect.into());
         }
     }
     struct Inspect {
@@ -153,21 +147,21 @@ fn validate_source(
         strings: BTreeSet<String>,
     }
     impl Visitor for Inspect {
-        type Break = String;
-        fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<String> {
+        type Break = Error;
+        fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<Error> {
             self.queries += 1;
             if self.queries > 1 {
-                ControlFlow::Break("Remote expression subqueries are unsupported".into())
+                ControlFlow::Break(Unsupported::RemoteSubquery.into())
             } else {
                 ControlFlow::Continue(())
             }
         }
-        fn pre_visit_expr(&mut self, e: &Expr) -> ControlFlow<String> {
+        fn pre_visit_expr(&mut self, e: &Expr) -> ControlFlow<Error> {
             if self.wildcard && !wildcard_expression(e) {
-                return ControlFlow::Break("Unsupported wildcard scan expression".into());
+                return ControlFlow::Break(Unsupported::WildcardExpression.into());
             }
             if matches!(e, Expr::Named { .. }) {
-                return ControlFlow::Break("Remote expression aliases are unsupported".into());
+                return ControlFlow::Break(Unsupported::RemoteAlias.into());
             }
             self.nodes += 1;
             if let Expr::Value(v) = e
@@ -176,7 +170,7 @@ fn validate_source(
                 self.strings.insert(s.clone());
             }
             if self.nodes > 512 || self.strings.len() > 32 {
-                ControlFlow::Break("Remote predicate exceeds admission complexity budget".into())
+                ControlFlow::Break(Budget::RemotePredicate.into())
             } else {
                 ControlFlow::Continue(())
             }
@@ -224,7 +218,7 @@ fn validate_source(
                         wildcard,
                     };
                     if eval(filter, &row) & TRUE != 0 {
-                        return Err("Remote predicate does not establish the authorized scope and time bounds".into());
+                        return Err(Denial::RemoteScope.into());
                     }
                 }
             }
@@ -251,9 +245,7 @@ fn validate_source(
                 wildcard,
             };
             if eval(filter, &row) & TRUE != 0 {
-                return Err(
-                    "Remote predicate does not establish every required row restriction".into(),
-                );
+                return Err(Denial::RemoteRowRule.into());
             }
         }
     }

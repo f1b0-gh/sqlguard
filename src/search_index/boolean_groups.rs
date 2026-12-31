@@ -93,7 +93,7 @@ fn prove(condition: &wildcard::NecessaryPatterns, index: &SearchIndex) -> Result
                     *view,
                     PlanBudget::default(),
                 )
-                .map_err(|_| "Invalid Boolean row-group plan")?;
+                .map_err(|source| Unsupported::RowGroupPlan { source })?;
             if plan.full_scan {
                 return Ok(Proofs::new());
             }

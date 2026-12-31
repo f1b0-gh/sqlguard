@@ -152,11 +152,8 @@ async fn wildcard_source_requires_native_bounds_scope_and_every_pushed_layer() {
             cap,
         )
     };
-    assert_eq!(check(sql, 1000), Ok(()));
-    assert_eq!(
-        check(&format!("{sql} ORDER BY `id` DESC LIMIT 50"), 1000),
-        Ok(())
-    );
+    check(sql, 1000).unwrap();
+    check(&format!("{sql} ORDER BY `id` DESC LIMIT 50"), 1000).unwrap();
     for changed in [
         sql.replace("1795737600000000", "1795737599999999"),
         sql.replace("1795824000000000", "1795824000000001"),
@@ -385,7 +382,7 @@ async fn principal_scope_heads_fit_the_governed_wildcard_profile() {
             };
             let latest = compile("SELECT ts,id,owner FROM logs ORDER BY ts DESC,id DESC LIMIT 50");
             if !compact {
-                assert!(latest.unwrap_err().contains("recursion limit exceeded"));
+                assert!(matches!(latest, Err(sqlguard::Error::BudgetExceeded(_))));
                 break;
             }
             latest.unwrap();
@@ -393,17 +390,15 @@ async fn principal_scope_heads_fit_the_governed_wildcard_profile() {
             #[cfg(feature = "wildcard-search")]
             {
                 compile("SELECT id FROM logs WHERE wc_match(src_ip, '10.*')").unwrap();
-                assert!(
-                    compile("SELECT id FROM logs WHERE wc_match(message, '*token expired*')")
-                        .unwrap_err()
-                        .contains("outside its authorized schema")
-                );
+                assert!(matches!(
+                    compile("SELECT id FROM logs WHERE wc_match(message, '*token expired*')"),
+                    Err(sqlguard::Error::Denied(_))
+                ));
             }
-            assert!(
-                compile("SELECT message FROM logs")
-                    .unwrap_err()
-                    .contains("outside its authorized schema")
-            );
+            assert!(matches!(
+                compile("SELECT message FROM logs"),
+                Err(sqlguard::Error::Denied(_))
+            ));
             for candidate in ["alice", "reviewer"] {
                 let sql = format!(
                     "SELECT id FROM logs.events_ice_v WHERE host_group='dmz' AND tier='hot' AND ts >= fromUnixTimestamp64Micro(1795737600000000, 'UTC') AND ts < fromUnixTimestamp64Micro(1795824000000000, 'UTC') AND owner='{candidate}'"

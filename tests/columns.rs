@@ -127,3 +127,45 @@ fn public_aliases_aggregates_and_join_keys_remain_usable() {
         }
     }
 }
+
+#[test]
+fn cli_refusals_include_a_stable_kind_and_specific_reason() {
+    for (sql, kind, reason) in [
+        (
+            "SELECT * FROM logs WHERE (",
+            "syntax",
+            json!({"code":"parse"}),
+        ),
+        (
+            "SELECT upper(host) || host FROM logs",
+            "unsupported",
+            json!({"code":"expression"}),
+        ),
+        (
+            "SELECT event_id FROM logs ORDER BY message",
+            "denied",
+            json!({"code":"column_access"}),
+        ),
+        (
+            "SELECT event_id FROM logs LIMIT 10001",
+            "budget_exceeded",
+            json!({"code":"limit", "maximum":10000}),
+        ),
+        (
+            "WITH q AS (SELECT * FROM logs) SELECT count(*) FROM q a, q b, q c, q d, q e, q f, q g, q h",
+            "budget_exceeded",
+            json!({"code":"source_references"}),
+        ),
+        (
+            "SELECT missing FROM logs",
+            "unsupported",
+            json!({"code":"unknown_column", "name":"missing"}),
+        ),
+    ] {
+        let (ok, output) = compile(sql, "postgres", &["event_id", "host"]);
+        assert!(!ok, "{sql}");
+        assert_eq!(output["kind"], kind, "{sql}: {output}");
+        assert_eq!(output["reason"], reason, "{sql}: {output}");
+        assert!(output["error"].as_str().is_some_and(|s| !s.is_empty()));
+    }
+}

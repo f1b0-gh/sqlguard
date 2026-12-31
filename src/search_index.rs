@@ -37,18 +37,20 @@ pub struct SearchOptimization {
 
 impl SearchIndex {
     pub fn from_puffin(bytes: &[u8], generation: &str) -> Result<Self> {
-        if bytes.len() > 16 * 1024 * 1024
-            || generation.is_empty()
-            || generation.len() > 128
+        if bytes.len() > 16 * 1024 * 1024 || generation.len() > 128 {
+            return Err(Budget::IndexEnvelope.into());
+        }
+        if generation.is_empty()
             || !generation
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
-            return Err("Invalid search index envelope".into());
+            return Err(Unsupported::IndexEnvelope.into());
         }
-        let meta = puffin::read_footer(bytes).map_err(|_| "Invalid search index footer")?;
+        let meta =
+            puffin::read_footer(bytes).map_err(|source| Unsupported::IndexFooter { source })?;
         if meta.blobs.len() != 1 {
-            return Err("Search index requires exactly one blob".into());
+            return Err(Unsupported::IndexBlobCount.into());
         }
         let blob = &meta.blobs[0];
         if blob.blob_type != BLOB_TYPE
@@ -57,23 +59,26 @@ impl SearchIndex {
             || blob.fields[0] <= 0
             || blob.snapshot_id <= 0
         {
-            return Err("Search index metadata does not describe message".into());
+            return Err(Unsupported::IndexMetadata.into());
         }
         let data = puffin::read_blob_limited(bytes, blob, 64 * 1024 * 1024)
-            .map_err(|_| "Invalid or oversized search index blob")?;
-        let index = NgramIndex::decode(&data).map_err(|_| "Invalid search index postings")?;
+            .map_err(|source| Unsupported::IndexBlob { source })?;
+        let index =
+            NgramIndex::decode(&data).map_err(|source| Unsupported::IndexPostings { source })?;
         let mut paths = BTreeSet::new();
         let total: usize = index.files.iter().map(|f| f.path.len()).sum();
         if index.files.len() > 256
             || total > 65536
-            || index.files.iter().any(|f| {
-                !f.path.starts_with("s3://warehouse/")
-                    || f.path.len() > 4096
-                    || f.path.chars().any(char::is_control)
-                    || !paths.insert(f.path.as_str())
-            })
+            || index.files.iter().any(|f| f.path.len() > 4096)
         {
-            return Err("Search index file inventory exceeds fixture bounds".into());
+            return Err(Budget::IndexInventory.into());
+        }
+        if index.files.iter().any(|f| {
+            !f.path.starts_with("s3://warehouse/")
+                || f.path.chars().any(char::is_control)
+                || !paths.insert(f.path.as_str())
+        }) {
+            return Err(Unsupported::IndexPath.into());
         }
         Ok(Self {
             index,
@@ -103,12 +108,14 @@ impl SearchIndex {
     /// an independent caller obligation before enabling grouped compilation.
     pub fn with_groups(mut self, bytes: &[u8]) -> Result<Self> {
         if self.segmented {
-            return Err("Cannot replace segmented sidecars".into());
+            return Err(Unsupported::SegmentedSidecars.into());
         }
         use libwildcard::puffin::rowgroup::{GroupIndex, GuardType};
-        let index = GroupIndex::read(bytes).map_err(|_| "Invalid group sidecar")?;
+        let index =
+            GroupIndex::read(bytes).map_err(|source| Unsupported::GroupSidecar { source })?;
         let binding = index.binding();
-        let meta = puffin::read_footer(bytes).map_err(|_| "Invalid group footer")?;
+        let meta =
+            puffin::read_footer(bytes).map_err(|source| Unsupported::GroupFooter { source })?;
         if binding.table_uuid != self.generation
             || binding.column != "message"
             || binding.column_field_id != self.column_field_id
@@ -121,7 +128,7 @@ impl SearchIndex {
                     || file.path.chars().any(char::is_control)
             })
         {
-            return Err("Group index binding differs from fixture".into());
+            return Err(Unsupported::GroupBinding.into());
         }
         self.group_sequence = Some(meta.blobs[0].sequence_number);
         self.groups = Some(index);
@@ -155,7 +162,7 @@ fn file_exclusions(index: &SearchIndex, query: &Query) -> Result<BTreeSet<String
             Pattern(kind, pattern, view) => {
                 let candidates = index
                     .candidates(*kind, pattern, *view)
-                    .map_err(|_| "Invalid search index plan")?;
+                    .map_err(|source| Unsupported::IndexPlan { source })?;
                 if !candidates.used_index {
                     return Ok(BTreeSet::new());
                 }
@@ -308,7 +315,7 @@ pub fn compile_with_pinned_search_index(
             ranges,
             libwildcard::antalya::ranges::RangeType::TimestampUsUtc,
         )
-        .map_err(|_| "Invalid timestamp range")?;
+        .map_err(|source| Unsupported::TimestampRange { source })?;
         branches.push(Some(wildcard::expression(&format!(
             "__soc_generation = {generation} AND {path_predicate} AND ({guard})"
         ))?));

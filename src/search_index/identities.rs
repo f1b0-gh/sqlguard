@@ -6,11 +6,13 @@ impl SearchIndex {
     /// Trusted startup artifact; catalog/provenance verification is still required.
     pub fn with_identities(mut self, bytes: &[u8]) -> Result<Self> {
         if self.segmented {
-            return Err("Cannot replace segmented sidecars".into());
+            return Err(Unsupported::SegmentedSidecars.into());
         }
-        let index = IdentityIndex::read(bytes).map_err(|_| "Invalid identity sidecar")?;
+        let index =
+            IdentityIndex::read(bytes).map_err(|source| Unsupported::IdentitySidecar { source })?;
         let b = index.binding();
-        let footer = puffin::read_footer(bytes).map_err(|_| "Invalid identity footer")?;
+        let footer =
+            puffin::read_footer(bytes).map_err(|source| Unsupported::IdentityFooter { source })?;
         if b.table_uuid != self.generation
             || b.column != "message"
             || b.column_field_id != self.column_field_id
@@ -22,7 +24,7 @@ impl SearchIndex {
                     || f.path().chars().any(char::is_control)
             })
         {
-            return Err("Identity index binding differs from fixture".into());
+            return Err(Unsupported::IdentityBinding.into());
         }
         self.identity_sequence = Some(footer.blobs[0].sequence_number);
         self.identities = Some(index);
@@ -64,7 +66,7 @@ pub(super) fn compile(
     for (kind, pattern, view) in wildcard::necessary_patterns(&query) {
         let plan = identities
             .plan(identities.binding(), kind, &pattern, view)
-            .map_err(|_| "Invalid sparse identity plan")?;
+            .map_err(|source| Unsupported::IdentityPlan { source })?;
         if plan.full_scan {
             continue;
         }
@@ -113,7 +115,7 @@ pub(super) fn compile(
                     format!(
                         "{} IN ({literals})",
                         libwildcard::antalya::ident("event_id")
-                            .map_err(|_| "Invalid guard column")?
+                            .map_err(|source| Unsupported::GuardColumn { source })?
                     )
                 }
             };

@@ -2,7 +2,7 @@
 //! Search syntax only; policy, field resolution and native authorization remain
 //! with the existing compiler and gateway. Generated functions are never admitted
 //! as analyst-authored functions.
-use super::{Engine, Result, name, parse};
+use super::{Budget, Engine, Error, Result, Unsupported, name, parse};
 use libwildcard::core::{
     View,
     verify::{self, Kind, Matcher},
@@ -30,12 +30,12 @@ fn literal(e: &Expr) -> Result<&str> {
     {
         Ok(s)
     } else {
-        Err("Search patterns and views must be string literals".into())
+        Err(Unsupported::SearchLiteral.into())
     }
 }
 
 fn call(f: &Function, engine: Engine) -> Result<Call<'_>> {
-    let n = search_name(f, engine).ok_or("Unsupported search function")?;
+    let n = search_name(f, engine).ok_or(Unsupported::SearchFunction)?;
     if matches!(engine, Engine::Postgres)
         || (matches!(engine, Engine::PostgresWildcard) && n != "wc_match")
         || f.uses_odbc_syntax
@@ -45,15 +45,13 @@ fn call(f: &Function, engine: Engine) -> Result<Call<'_>> {
         || !f.within_group.is_empty()
         || !matches!(f.parameters, FunctionArguments::None)
     {
-        return Err(
-            "Search function is outside this engine profile or has unsupported modifiers".into(),
-        );
+        return Err(Unsupported::SearchModifier.into());
     }
     let FunctionArguments::List(args) = &f.args else {
-        return Err("Search arguments required".into());
+        return Err(Unsupported::MissingSearchArguments.into());
     };
     if args.duplicate_treatment.is_some() || !args.clauses.is_empty() {
-        return Err("Search argument modifiers are unsupported".into());
+        return Err(Unsupported::SearchArgumentModifier.into());
     }
     let args: Vec<&Expr> = args
         .args
@@ -62,20 +60,23 @@ fn call(f: &Function, engine: Engine) -> Result<Call<'_>> {
             if let FunctionArg::Unnamed(FunctionArgExpr::Expr(e)) = a {
                 Ok(e)
             } else {
-                Err("Search arguments must be positional expressions".to_owned())
+                Err(Unsupported::SearchArgument.into())
             }
         })
         .collect::<Result<_>>()?;
     let regex = n == "wc_regex";
     if !(2..=if regex { 4 } else { 3 }).contains(&args.len()) {
-        return Err("Invalid search argument count".into());
+        return Err(Unsupported::SearchArity.into());
     }
     if !matches!(args[0], Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
-        return Err("Search input must be a column reference".into());
+        return Err(Unsupported::SearchInput.into());
     }
     let pattern = literal(args[1])?;
-    if pattern.len() > 4096 || pattern.contains('\0') {
-        return Err("Search pattern exceeds its supported byte domain".into());
+    if pattern.len() > 4096 {
+        return Err(Budget::SearchPatternBytes.into());
+    }
+    if pattern.contains('\0') {
+        return Err(Unsupported::SearchPatternBytes.into());
     }
     let kind = match n.as_str() {
         "wc_match" => Kind::Wildcard,
@@ -85,9 +86,13 @@ fn call(f: &Function, engine: Engine) -> Result<Call<'_>> {
                 None => false,
                 Some(Expr::Value(v)) => match v.value {
                     Value::Boolean(b) => b,
-                    _ => return Err("Regex case flag must be a Boolean literal".into()),
+                    _ => {
+                        return Err(Unsupported::RegexCaseFlag.into());
+                    }
                 },
-                _ => return Err("Regex case flag must be a Boolean literal".into()),
+                _ => {
+                    return Err(Unsupported::RegexCaseFlag.into());
+                }
             };
             Kind::Regex {
                 case_insensitive: ci,
@@ -100,9 +105,9 @@ fn call(f: &Function, engine: Engine) -> Result<Call<'_>> {
         .transpose()?
         .unwrap_or("raw")
         .parse::<View>()
-        .map_err(|_| "Unknown search view")?;
+        .map_err(|_| Unsupported::SearchView)?;
     if matches!(engine, Engine::PostgresWildcard) && view != View::Raw {
-        return Err("The qualified PostgreSQL matcher requires the raw view".into());
+        return Err(Unsupported::PostgresSearchView.into());
     }
     Ok(Call {
         column: args[0],
@@ -123,19 +128,19 @@ pub(super) fn validate(query: &Query, engine: Engine) -> Result<()> {
         count: usize,
     }
     impl Visitor for Check {
-        type Break = String;
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<String> {
+        type Break = Error;
+        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Error> {
             if let Expr::Function(f) = expr
                 && search_name(f, self.engine).is_some()
             {
                 self.count += 1;
                 if self.count > 16 {
-                    return ControlFlow::Break("At most 16 search predicates are supported".into());
+                    return ControlFlow::Break(Budget::SearchPredicates.into());
                 }
                 let result = call(f, self.engine).and_then(|c| {
                     Matcher::new(c.kind, c.pattern, c.view)
                         .map(|_| ())
-                        .map_err(|_| "Invalid or oversized search pattern".into())
+                        .map_err(|source| Error::Unsupported(Unsupported::SearchPattern { source }))
                 });
                 if let Err(e) = result {
                     return ControlFlow::Break(e);
@@ -153,11 +158,11 @@ pub(super) fn validate(query: &Query, engine: Engine) -> Result<()> {
 pub(super) fn expression(sql: &str) -> Result<Expr> {
     let q = parse(&format!("SELECT {sql}"), Engine::ClickHouse)?;
     let SetExpr::Select(mut select) = *q.body else {
-        return Err("Invalid generated search expression".into());
+        return Err(Unsupported::GeneratedSearchExpression.into());
     };
     match select.projection.remove(0) {
         SelectItem::UnnamedExpr(e) => Ok(e),
-        _ => Err("Invalid generated search expression".into()),
+        _ => Err(Unsupported::GeneratedSearchExpression.into()),
     }
 }
 
@@ -169,7 +174,7 @@ fn lower(f: &Function, engine: Engine) -> Result<Expr> {
         let mut generated = f.clone();
         generated.name = ObjectName::from(vec![Ident::new("public"), Ident::new("wc_match")]);
         let FunctionArguments::List(args) = &mut generated.args else {
-            return Err("Search arguments required".into());
+            return Err(Unsupported::MissingSearchArguments.into());
         };
         let text_type = DataType::Custom(
             ObjectName::from(vec![Ident::new("pg_catalog"), Ident::new("text")]),
@@ -206,7 +211,7 @@ fn lower(f: &Function, engine: Engine) -> Result<Expr> {
             if let Expr::Like { pattern: p, .. } = &mut expr {
                 **p = Expr::Value(Value::SingleQuotedString(pattern).into());
             } else {
-                return Err("Invalid generated LIKE expression".into());
+                return Err(Unsupported::GeneratedLike.into());
             }
             Ok(expr)
         }
@@ -224,7 +229,7 @@ fn lower(f: &Function, engine: Engine) -> Result<Expr> {
                     Value::SingleQuotedString(pattern).into(),
                 )));
             } else {
-                return Err("Invalid generated regex expression".into());
+                return Err(Unsupported::GeneratedRegex.into());
             }
             Ok(expr)
         }
@@ -236,8 +241,8 @@ fn lower(f: &Function, engine: Engine) -> Result<Expr> {
 pub(super) fn rewrite(query: &mut Query, engine: Engine) -> Result<()> {
     struct Rewrite(Engine);
     impl VisitorMut for Rewrite {
-        type Break = String;
-        fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<String> {
+        type Break = Error;
+        fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<Error> {
             if let Expr::Function(f) = expr
                 && search_name(f, self.0).is_some()
             {

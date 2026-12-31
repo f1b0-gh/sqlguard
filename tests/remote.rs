@@ -105,3 +105,18 @@ fn time_bounds_source_and_cap_are_checked_structurally() {
 fn unqualified_clickhouse_string_decoding_cannot_prove_an_empty_result() {
     assert!(validate_remote(&sql(r"'dmz'='\x64mz'"), &[], FROM, TO).is_err());
 }
+
+#[test]
+fn remote_rejections_distinguish_unsupported_limits_from_excess_work_and_denials() {
+    use sqlguard::Error;
+    let check = |suffix: &str| {
+        let sql = format!("SELECT event_id FROM logs.events_ice_v WHERE true {suffix}");
+        validate_remote(&sql, &scopes(), FROM, TO)
+    };
+    assert!(matches!(check("LIMIT 201"), Err(Error::Denied(_))));
+    assert!(matches!(check("LIMIT 202"), Err(Error::BudgetExceeded(_))));
+    assert!(matches!(
+        check("LIMIT 10 OFFSET 1"),
+        Err(Error::Unsupported(_))
+    ));
+}
