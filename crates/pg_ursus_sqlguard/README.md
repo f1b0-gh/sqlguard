@@ -1,6 +1,8 @@
-# SQLGuard over a pg_ursus summary page
+# SQLGuard over a PostgreSQL case page
 
-The `pg_ursus_sqlguard` Rust adapter accepts analyst SQL against SQLGuard's logical `logs` relation and executes it against one governed case page on PostgreSQL 19. For example, an analyst with access to the three projected fields can request the most recent visible events on that page.
+A case grant can be revoked while an analyst’s query is running. The `pg_ursus_sqlguard` adapter executes the query on one authorized PostgreSQL 19 case page and reads the page again before returning any rows. If the second read fails or the page changes, the adapter withholds the result.
+
+For example, an analyst allowed to read IDs, times and labels can ask for the 20 most recent visible events on that page.
 
 ```sql
 SELECT event_id, ts, label
@@ -9,44 +11,44 @@ ORDER BY ts DESC, event_id
 LIMIT 20
 ```
 
-The host resolves a handle, its 32-byte proof and the ordered slot records from the same protected case revision. Each slot contains the original occurrence ID, host group, tier and nullable case label. Bind this lookup to the granted case, table UUID, source snapshot and effective principal. The adapter verifies the count, position and occurrence ID against the native page. Ursus supplies the event time. The case owner vouches for each label and classification. Two authorized cases can legitimately label the same occurrence differently.
+With only `event_id` and `ts` allowed, the adapter refuses this query before reading the page. A valid query that finds no events still requires a successful second read. See the [request flow and trust boundaries](ARCHITECTURE.md).
 
-The host constructs `QueryAccess` from its independent authorization decision. It supplies the permitted group/tier pairs, projected fields and half-open UTC window at microsecond precision. SQLGuard applies these to every logical scan. The known fields are `ordinal`, `event_id`, `ts`, `host_group`, `tier` and `label`. Native cases retain zero-based ordinals, repeated IDs and NULL labels. Text columns use PostgreSQL's C collation.
+## Install and check the adapter
 
-## Install
-
-Add the adapter to the Rust application that owns the analyst connection. Its Git dependency uses SQLGuard’s private repository and the adapter’s own release tag.
+Use Rust 1.99.1 and a SQLGuard checkout at `../sqlguard` relative to the application. Follow the [Gitea configuration and access instructions](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#try-the-rust-api) in the application workspace. From the application root, add the adapter and the crate that provides `Scope`.
 
 ```sh
-cargo add pg_ursus_sqlguard@=0.1.1 --registry gitea
+cargo add pg_ursus_sqlguard --path ../sqlguard/crates/pg_ursus_sqlguard
+cargo add sqlguard --path ../sqlguard
 ```
 
-This release targets PostgreSQL 19 with `pg_ursus` 0.1.3 and the governed PGU2 service in `ursus-page-v0.1.0`. Install the extension in the analyst database. The application links the Rust adapter. [PostgreSQL extension](https://github.com/f1b0-gh/ursus/releases/tag/pg_ursus-v0.1.3) · [Ursus page engine](https://github.com/f1b0-gh/ursus/releases/tag/ursus-page-v0.1.0)
+Use the same checkout for `sqlguard-policy` if you reference `ManagedSqlPolicy` directly. Enable the adapter’s `managed-policy` feature for managed deployments. For the workspace’s managed and test dependency versions, copy the `[patch.crates-io]` table from the [SQLGuard manifest](https://github.com/f1b0-gh/sqlguard/blob/main/Cargo.toml) into your workspace root. Commit the lockfile.
 
-Use the same SQLGuard tag for any direct dependency on `sqlguard` (for `Scope`) or `sqlguard-policy` (for `ManagedSqlPolicy`). This keeps the host and adapter on the same Rust types.
-
-Enable the adapter’s `managed-policy` feature for LO-managed deployments. Its SDK resolves from the pinned private GNAP and LO Commons repositories. Copy the `object_store` entry from SQLGuard’s `[patch.crates-io]` table at the revision used by the application into the same table in the consuming workspace’s root manifest. Commit the lockfile. [SQLGuard workspace manifest](../../Cargo.toml)
-
-## Execution
-
-Use a dedicated, idle connection authenticated for the analyst's effective database and role. Call `read_page` with the original SQL. SQLGuard compiles it before native I/O. The adapter binds SQLGuard's generated scans to the hydrated rows inside a read-only transaction. Window endpoints and row values are prepared-statement parameters. The credential is sent only to `ursus.page`. Repeated scans, CTEs and aggregates use the same materialized page. A second full native read checks current access and the exact rows before results leave the adapter, including for an empty projection or aggregate. The source admits at most 64 slots. The adapter limits buffered results to 201 rows, 256 columns and two MiB of non-null value bytes.
-
-For repeated calls with the same analyst SELECT, use `PreparedPageQuery::prepare(sql, &access)` once and call `plan.read_page(conn, case, &current_access)` for each page. The caller owns the plan's lifetime. Each execution compares the current ordered scope pairs and column list to the ones used by SQLGuard at compilation. Prepare again if either changes. Each call binds its current UTC window and case, performs both governed native reads, and buffers the result through the final authority check. The plan holds the compiled SQL and the two permission lists. Case rows, actor credentials and authorization decisions live outside the plan. Managed deployments use the entry point below.
-
-Build with `managed-policy` when the deployment uses LO-managed SQL policy. Use `managed::execute` with the original SDK selection, pinned mapping and field-policy digests, a deadline, and a synchronous trusted delivery callback. SQLGuard's record-error probe runs on the same captured rows and access window as its compiled query. The original managed selection must still be current when the host delivers the buffered rows. A network service must enforce its own final delivery boundary if it defers transmission. This crate and its private fixtures run independently of Lookout.
-
-The managed deployment maps the effective database and role OIDs to a Cedar `Role::"<database_oid>/<role_oid>"` principal with empty principal attributes. It uses action `Action::"readSummary"`, resource type `Log`, a version 2 mapping for relation `logs.events_ice_v` with `soc-log-text-v1` semantics, and a separately pinned field-policy digest. Only staged text attributes can participate in this policy mapping.
-
-## Verification
+From the SQLGuard checkout root, check the adapter without a database.
 
 ```sh
 cargo test --locked -p pg_ursus_sqlguard --lib
-cargo test --locked -p pg_ursus_sqlguard --test pg19 -- --ignored --test-threads=1
-cargo test --locked -p pg_ursus_sqlguard --features managed-qualification --test managed -- --ignored --test-threads=1
 ```
 
-The live tests require a private governed PG19 installation, independently issued case facts and the test environment described in each test. [PG19 acceptance](tests/pg19.rs) · [Managed policy acceptance](tests/managed.rs)
+The [plan tests](src/lib.rs) show that changing the time window can reuse a prepared query, while changing a tier or the column list requires preparing it again. The [binding tests](src/source.rs) check that only compiler-generated log scans are replaced.
 
-The correctness and timing tests use different reader modes. The fixture guide gives the commands to run each test independently. [PG19 fixture and replay](tests/README.md)
+For execution, install [`pg_ursus` 0.1.3](https://github.com/f1b0-gh/ursus/releases/tag/pg_ursus-v0.1.3) in the PostgreSQL 19 analyst database and run the governed PGU2 service from [`ursus-page` 0.1.0](https://github.com/f1b0-gh/ursus/releases/tag/ursus-page-v0.1.0). The application links the Rust adapter separately.
 
-[Architecture](ARCHITECTURE.md)
+## Run a query
+
+Pass the original analyst SQL, an idle connection authenticated for the effective database and role, and two trusted inputs to [`read_page`](src/lib.rs).
+
+- `CasePage` contains the issued handle, 32-byte proof and ordered slots from one protected case revision. Bind this lookup to the granted case, table UUID, source snapshot and effective principal. Each slot contains an occurrence ID, host group, tier and optional label. Ursus supplies event times. The case owner vouches for each classification and label.
+- `QueryAccess` contains independently authorized group/tier pairs, readable fields and a nonempty UTC window at microsecond precision. Each pair combines `dmz` or `data` with `hot` or `cold`. The start is inclusive and the end exclusive. The available fields are `ordinal`, `event_id`, `ts`, `host_group`, `tier` and `label`.
+
+The adapter buffers up to 201 rows, 256 columns per row and two MiB of non-null value bytes. It checks up to 64 case slots. A five-second timeout applies per statement inside the configured transaction. Set host deadlines and database resource limits for the whole request.
+
+For repeated unmanaged reads, call `PreparedPageQuery::prepare(sql, &access)` once and `plan.read_page(conn, case, &current_access)` for each page. The caller owns the plan. Each execution checks the ordered scope pairs and field list, binds the current window and case, and performs both native reads. Prepare again if either permission list changes.
+
+## Managed delivery
+
+Use [`managed::execute`](src/managed.rs) with the original policy selection, protected mapping and field-policy digests, a deadline and a synchronous trusted delivery callback. The adapter checks for policy errors on the same captured rows and window as the query. It checks the original selection again after commit. The callback must check any independently revocable host permissions before starting delivery. A service that queues transmission needs a further check at actual delivery.
+
+## Live verification
+
+Follow the [private fixture and replay guide](tests/README.md) for separate correctness, concurrency and managed-policy runs. They require a disposable governed PG19 installation, issued grants and different reader modes. The [PG19 tests](tests/pg19.rs) cover predicate errors and revocation. The [managed test](tests/managed.rs) changes policy while the commit reply is delayed. Cargo skips these tests by default.
