@@ -1,8 +1,10 @@
 # SQLGuard
 
-SQLGuard compiles restricted, read-only analyst SQL over the logical `logs` relation. It resolves column references, applies trusted row and time restrictions at each base scan, and caps the result. It supports PostgreSQL and ClickHouse. The calling application supplies the permitted schema and scopes, binds the time window, and enforces current authority, native read-only access and result delivery.
+An analyst can join two log searches and accidentally read outside the permitted time window. SQLGuard applies the caller’s row and time restrictions at each scan and caps the result. It compiles a restricted, read-only SQL query for PostgreSQL or ClickHouse.
 
-## Kellnr packages
+The calling application supplies the permitted schema and scopes, binds the time window, and enforces current authority, native read-only access and result delivery.
+
+## Gitea packages
 
 Use the crate that matches your integration.
 
@@ -13,7 +15,7 @@ Use the crate that matches your integration.
 | `pg_ursus_sqlguard` | Execute a governed query on PostgreSQL 19 with `pg_ursus` and the Ursus page engine. |
 
 ```sh
-cargo add sqlguard@=0.1.1 --registry kellnr
+cargo add sqlguard@=0.1.1 --registry gitea
 ```
 
 Replace the package name in this command to install either adapter. The PostgreSQL adapter README describes its extension and policy prerequisites. [Adapter guide](crates/pg_ursus_sqlguard/README.md)
@@ -102,3 +104,5 @@ cargo test --locked --workspace --all-features -j2
 The default library uses sqlparser and Serde without the policy SDK or search-index backend. Building the workspace tests also resolves the pinned LO policy and storage dependencies. Cargo consumers can depend on the `sqlguard` and `sqlguard-policy` packages from the same Git revision. The full workspace lock uses the two LO dependency patches in the root manifest. Cargo reads patches from the consuming workspace root. To reproduce the reviewed managed and test graph, copy `[patch.crates-io]` from SQLGuard’s [workspace manifest](Cargo.toml) at the revision used by the application. [Source and license](PROVENANCE.md)
 
 [Rust crate reference](docs/rust-crates.md)
+
+[Architecture](ARCHITECTURE.md)

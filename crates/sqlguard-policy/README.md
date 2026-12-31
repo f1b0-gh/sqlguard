@@ -14,3 +14,5 @@ cargo test --locked -p sqlguard-policy --all-features
 ```
 
 For query integration, see the [SQLGuard API and CLI](../../README.md) and [managed query example](../../examples/managed-query.rs).
+
+[Architecture](ARCHITECTURE.md)

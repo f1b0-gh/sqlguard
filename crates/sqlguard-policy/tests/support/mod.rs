@@ -4,7 +4,7 @@ use lo_pdp_sdk::{
     ManagementCaller,
 };
 use lo_policy_journal::{PolicyRevision, evidence::PolicyEvidenceReference};
-use lo_storage_slatedb::{
+use lo_storage_policy::{
     object_store::memory::InMemory,
     policy::{Clock, Config, Error, PolicyStore},
     protection::Aes256Gcm,

@@ -68,7 +68,7 @@ The release timing includes 21 waves per concurrency with eight independently au
 
 ## Managed policy rotation during delivery
 
-Run this test against the persistent service with the native reader. The managed test provisions two LO policy layers in a private SlateDB store and prepares the SQLGuard selection for the enrolled role. Its Rust socket proxy delays PostgreSQL's reply to a successful COMMIT until the test has deactivated one of the selected policies. This lets the test assert that the host suppresses its delivery callback even after PostgreSQL has completed the query. Use fresh private directories for each invocation.
+Run this test against the persistent service with the native reader. The managed test provisions two LO policy layers in the in-memory fixture from `lo-storage-policy` and prepares the SQLGuard selection for the enrolled role. Its Rust socket proxy delays PostgreSQL's reply to a successful COMMIT until the test has deactivated one of the selected policies. This lets the test assert that the host suppresses its delivery callback even after PostgreSQL has completed the query. Use fresh private directories for each invocation.
 
 ```sh
 managed_dir=$(mktemp -d "$PG_URSUS_FIXTURE_ROOT/managed.XXXXXXXX")
