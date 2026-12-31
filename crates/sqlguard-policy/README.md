@@ -6,7 +6,7 @@ A log policy may allow only rows owned by Alice and require every row to have an
 
 ## Inspect a policy without a database
 
-From the SQLGuard checkout root, use Rust 1.99.1 and [private Gitea package access](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#workspace-and-private-registry). This request maps the required policy attribute `owner` to the column `log_owner`.
+From the SQLGuard checkout root, use Rust 1.101.0 and [private Gitea package access](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#workspace-and-private-registry). This request maps the required policy attribute `owner` to the column `log_owner`.
 
 ```sh
 cargo run --locked --quiet -p sqlguard-policy <<'JSON'

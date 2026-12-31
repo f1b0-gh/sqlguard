@@ -15,7 +15,7 @@ On ClickHouse, each scan forms a tuple of readable values only for rows that pas
 
 ## Try the Rust API
 
-Use Rust 1.99.1 and a checkout of this repository at `../sqlguard` relative to a new Cargo application. From the application root, add the following section to `.cargo/config.toml`. Cargo needs the registry name to parse the workspace manifests even for a path dependency. The [checkout already defines it](.cargo/config.toml).
+Use Rust 1.101.0 and a checkout of this repository at `../sqlguard` relative to a new Cargo application. From the application root, add the following section to `.cargo/config.toml`. Cargo needs the registry name to parse the workspace manifests even for a path dependency. The [checkout already defines it](.cargo/config.toml).
 
 ```toml
 [registries.gitea]
