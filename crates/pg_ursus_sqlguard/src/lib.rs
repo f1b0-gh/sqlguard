@@ -17,12 +17,62 @@ use uuid::Uuid;
 
 use source::lower_generated;
 
+/// Why a case page or its query cannot be used.
+#[derive(Debug, thiserror::Error, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InvalidCase {
+    #[error("expected a nonempty microsecond UTC window")]
+    TimeWindow,
+    #[error("invalid column ceiling")]
+    ColumnCeiling,
+    #[error("prepare the SELECT again after query permissions change")]
+    PermissionsChanged,
+    #[error("case page exceeds 64 slots")]
+    SlotCount,
+    #[error("unsupported case metadata")]
+    Metadata,
+    #[error("conflicting classifications for repeated occurrence")]
+    ConflictingClassification,
+    #[error("expected an issued case handle")]
+    CaseHandle,
+    #[error("case-page execution requires an idle connection")]
+    BusyConnection,
+    #[error("slot metadata differs from the authorized page")]
+    PageMetadata,
+    #[error("managed policy reported a record error")]
+    RecordError,
+    #[error("SQLGuard result exceeds output bounds")]
+    ResultBounds,
+    #[error("SQLGuard result exceeds two MiB")]
+    ResultBytes,
+    #[error("authorized page changed before delivery")]
+    PageChanged,
+    #[error("missing database or effective role")]
+    MissingIdentity,
+    #[error("managed deployment, field policy or principal mismatch")]
+    DeploymentMismatch,
+    #[error("managed resource attributes require staged text columns")]
+    AttributeType,
+    #[error("managed delivery deadline elapsed")]
+    Deadline,
+    #[error("expected one compiler-generated SELECT")]
+    GeneratedSelect,
+    #[error("reserved case-page CTE name")]
+    ReservedCte,
+    #[error("unexpected SQLGuard source")]
+    Source,
+    #[error("unexpected SQLGuard source count")]
+    SourceCount,
+    #[error("missing CTEs")]
+    MissingCtes,
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("SQLGuard rejected the query: {0}")]
-    Guard(String),
+    Guard(#[source] sqlguard::Error),
     #[error("invalid case-page query: {0}")]
-    Invalid(&'static str),
+    Invalid(#[source] InvalidCase),
     #[error("cannot bind the SQLGuard source")]
     Parse(#[from] sqlparser::parser::ParserError),
     #[error("PostgreSQL case-page query failed")]
@@ -72,7 +122,7 @@ fn validate_window(access: &QueryAccess) -> Result<(), Error> {
             .timestamp_subsec_nanos()
             .is_multiple_of(1000)
     {
-        return Err(Error::Invalid("expected a nonempty microsecond UTC window"));
+        return Err(Error::Invalid(InvalidCase::TimeWindow));
     }
     Ok(())
 }
@@ -87,7 +137,7 @@ pub(crate) fn columns(access: &QueryAccess) -> Result<ColumnAccess, Error> {
             .len()
             != access.allowed.len()
     {
-        return Err(Error::Invalid("invalid column ceiling"));
+        return Err(Error::Invalid(InvalidCase::ColumnCeiling));
     }
     Ok(ColumnAccess {
         available: FIELDS.map(String::from).to_vec(),
@@ -136,9 +186,7 @@ impl PreparedPageQuery {
                     stored.host_group == live.host_group && stored.tier == live.tier
                 });
         if self.allowed != current.allowed || !scopes_match {
-            return Err(Error::Invalid(
-                "prepare the SELECT again after query permissions change",
-            ));
+            return Err(Error::Invalid(InvalidCase::PermissionsChanged));
         }
         Ok(())
     }
@@ -178,7 +226,7 @@ async fn events(conn: &mut PgConnection, case: &CasePage) -> Result<Vec<Event>, 
 
 fn validate_slots(slots: &[CaseSlot]) -> Result<(), Error> {
     if slots.len() > 64 {
-        return Err(Error::Invalid("case page exceeds 64 slots"));
+        return Err(Error::Invalid(InvalidCase::SlotCount));
     }
     let mut classes = std::collections::BTreeMap::new();
     for s in slots {
@@ -191,16 +239,14 @@ fn validate_slots(slots: &[CaseSlot]) -> Result<(), Error> {
                 .as_ref()
                 .is_some_and(|t| t.len() > 4096 || t.contains('\0'))
         {
-            return Err(Error::Invalid("unsupported case metadata"));
+            return Err(Error::Invalid(InvalidCase::Metadata));
         }
         let class = (s.host_group.as_str(), s.tier.as_str());
         if classes
             .insert(s.occurrence_id.as_str(), class)
             .is_some_and(|prior| prior != class)
         {
-            return Err(Error::Invalid(
-                "conflicting classifications for repeated occurrence",
-            ));
+            return Err(Error::Invalid(InvalidCase::ConflictingClassification));
         }
     }
     Ok(())
@@ -214,13 +260,11 @@ pub(crate) async fn execute(
     probe: Option<&str>,
 ) -> Result<Vec<PgRow>, Error> {
     if case.handle.is_nil() {
-        return Err(Error::Invalid("expected an issued case handle"));
+        return Err(Error::Invalid(InvalidCase::CaseHandle));
     }
     validate_slots(&case.slots)?;
     if conn.is_in_transaction() {
-        return Err(Error::Invalid(
-            "case-page execution requires an idle connection",
-        ));
+        return Err(Error::Invalid(InvalidCase::BusyConnection));
     }
     let mut tx = conn.begin().await?;
     raw_sql(
@@ -240,9 +284,7 @@ pub(crate) async fn execute(
                 usize::try_from(*ordinal) != Ok(i) || *id != slot.occurrence_id
             })
     {
-        return Err(Error::Invalid(
-            "slot metadata differs from the authorized page",
-        ));
+        return Err(Error::Invalid(InvalidCase::PageMetadata));
     }
     let ids: Vec<_> = page.iter().map(|(_, id, _)| id.as_str()).collect();
     let times: Vec<_> = page.iter().map(|(_, _, ts)| *ts).collect();
@@ -262,7 +304,7 @@ pub(crate) async fn execute(
     if let Some(probe) = probe
         && bind(probe).fetch_optional(&mut *tx).await?.is_some()
     {
-        return Err(Error::Invalid("managed policy reported a record error"));
+        return Err(Error::Invalid(InvalidCase::RecordError));
     }
     let mut rows = Vec::new();
     let mut bytes = 0usize;
@@ -270,7 +312,7 @@ pub(crate) async fn execute(
         let mut stream = bind(query).fetch(&mut *tx);
         while let Some(row) = stream.try_next().await? {
             if rows.len() >= 201 || row.len() > 256 {
-                return Err(Error::Invalid("SQLGuard result exceeds output bounds"));
+                return Err(Error::Invalid(InvalidCase::ResultBounds));
             }
             for i in 0..row.len() {
                 let v = row.try_get_raw(i)?;
@@ -279,13 +321,13 @@ pub(crate) async fn execute(
                 }
             }
             if bytes > 2 * 1024 * 1024 {
-                return Err(Error::Invalid("SQLGuard result exceeds two MiB"));
+                return Err(Error::Invalid(InvalidCase::ResultBytes));
             }
             rows.push(row);
         }
     }
     if events(&mut tx, case).await? != page {
-        return Err(Error::Invalid("authorized page changed before delivery"));
+        return Err(Error::Invalid(InvalidCase::PageChanged));
     }
     tx.commit().await?;
     Ok(rows)
@@ -306,19 +348,34 @@ mod tests {
             window_start: start,
             window_end: start + chrono::Duration::seconds(1),
         };
+        assert!(matches!(
+            PreparedPageQuery::prepare("SELECT label FROM logs", &access),
+            Err(Error::Guard(sqlguard::Error::Denied(
+                sqlguard::Denial::ColumnAccess
+            )))
+        ));
         let plan = PreparedPageQuery::prepare("SELECT event_id FROM logs", &access)?;
         plan.check_access(&access)?;
         access.window_start += chrono::Duration::seconds(10);
         access.window_end += chrono::Duration::seconds(10);
         plan.check_access(&access)?;
         access.window_end += chrono::Duration::nanoseconds(1);
-        assert!(plan.check_access(&access).is_err());
+        assert!(matches!(
+            plan.check_access(&access),
+            Err(Error::Invalid(InvalidCase::TimeWindow))
+        ));
         access.window_end -= chrono::Duration::nanoseconds(1);
         access.scopes[0].tier = "cold".into();
-        assert!(plan.check_access(&access).is_err());
+        assert!(matches!(
+            plan.check_access(&access),
+            Err(Error::Invalid(InvalidCase::PermissionsChanged))
+        ));
         access.scopes[0].tier = "hot".into();
         access.allowed.clear();
-        assert!(plan.check_access(&access).is_err());
+        assert!(matches!(
+            plan.check_access(&access),
+            Err(Error::Invalid(InvalidCase::PermissionsChanged))
+        ));
         Ok(())
     }
 

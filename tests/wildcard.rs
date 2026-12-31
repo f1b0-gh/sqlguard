@@ -22,7 +22,7 @@ fn columns(allow_message: bool) -> ColumnAccess {
         available,
     }
 }
-fn compile(sql: &str) -> Result<String, String> {
+fn compile(sql: &str) -> Result<String, sqlguard::Error> {
     compile_with_columns(sql, &scopes(), Engine::ClickHouse, &columns(true)).map(|c| c.sql)
 }
 
@@ -77,7 +77,7 @@ fn values_that_look_like_sql_remain_literal_data() {
     .unwrap();
     assert!(sql.contains("'wc_match(message, 1)'"), "{sql}");
     assert!(sql.contains("LIKE '%'' OR 1=1 --%'"), "{sql}");
-    assert!(sql.contains("WHERE ("), "{sql}");
+    assert!(sql.contains("WHERE __soc_allowed LIMIT"), "{sql}");
 }
 
 #[test]
@@ -135,7 +135,8 @@ fn new_functions_cannot_bypass_read_only_or_scope_admission() {
         &columns(true),
     )
     .unwrap();
-    assert!(result.sql.contains("WHERE (false) AND"), "{}", result.sql);
+    assert!(result.sql.contains("((false) AND"), "{}", result.sql);
+    assert!(result.sql.contains("AS __soc_allowed"), "{}", result.sql);
 }
 
 #[test]
@@ -201,16 +202,15 @@ fn qualified_postgres_wildcard_only_admits_the_raw_matcher_with_authorized_colum
     let compiled = compile_with_columns(sql, &scopes(), engine, &columns(true)).unwrap();
     assert!(compiled.sql.contains("public.wc_match("));
     assert_eq!(compiled.sql.matches("pg_catalog.text").count(), 3);
-    assert!(
+    assert!(matches!(
         compile_with_columns(
             "SELECT event_id FROM logs WHERE wc_match(message, '*token expired*')",
             &scopes(),
             engine,
             &columns(false)
-        )
-        .unwrap_err()
-        .contains("outside its authorized schema")
-    );
+        ),
+        Err(sqlguard::Error::Denied(_))
+    ));
     assert!(validate(sql, Engine::Postgres).is_err());
     for predicate in [
         "wc_match(message, '*foo*', 'decoded')",

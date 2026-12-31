@@ -24,10 +24,29 @@ pub struct FieldMapping {
     pub column: String,
     pub required: bool,
 }
-type Result<T> = std::result::Result<T, String>;
+
+/// Why a policy program could not be represented in the target SQL dialect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LowerError {
+    #[error("Unmapped attribute")]
+    UnmappedAttribute,
+    #[error("Literal contains unsupported control characters")]
+    UnsupportedLiteral,
+    #[error("Mapping must cover exactly the resource schema")]
+    IncompleteMapping,
+    #[error("Unsupported or ambiguous physical field mapping")]
+    InvalidMapping,
+    #[error("SQL lowering exceeds budget")]
+    BudgetExceeded,
+}
+
+type Result<T> = std::result::Result<T, LowerError>;
+
 fn bound(s: String) -> Result<String> {
     if s.len() > 65536 {
-        Err("SQL lowering exceeds budget".into())
+        Err(LowerError::BudgetExceeded)
     } else {
         Ok(s)
     }
@@ -51,7 +70,10 @@ struct Lowerer<'a> {
 }
 impl Lowerer<'_> {
     fn column(&self, name: &str) -> Result<String> {
-        let value = self.mapping.get(name).ok_or("Unmapped attribute")?;
+        let value = self
+            .mapping
+            .get(name)
+            .ok_or(LowerError::UnmappedAttribute)?;
         Ok(match self.dialect {
             Dialect::Postgres => format!("\"{value}\""),
             Dialect::ClickHouse => format!("`{value}`"),
@@ -62,7 +84,7 @@ impl Lowerer<'_> {
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         {
-            return Err("Literal contains unsupported control characters".into());
+            return Err(LowerError::UnsupportedLiteral);
         }
         let escaped = value
             .replace('\\', "\\\\")
@@ -137,13 +159,15 @@ impl Lowerer<'_> {
         })
     }
 }
+
+/// Lower a policy while distinguishing unsupported inputs from SQL size limits.
 pub fn lower(
     program: &Program,
     mapping: &BTreeMap<String, String>,
     dialect: Dialect,
 ) -> Result<SqlPlan> {
     if !mapping.keys().eq(program.fields().keys()) {
-        return Err("Mapping must cover exactly the resource schema".into());
+        return Err(LowerError::IncompleteMapping);
     }
     let mut physical = BTreeSet::new();
     for name in mapping.values() {
@@ -153,7 +177,7 @@ pub fn lower(
             || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
             || !physical.insert(name)
         {
-            return Err("Unsupported or ambiguous physical field mapping".into());
+            return Err(LowerError::InvalidMapping);
         }
     }
     let lowerer = Lowerer { mapping, dialect };

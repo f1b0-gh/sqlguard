@@ -10,6 +10,7 @@ default = []
 managed = ["dep:lo-pdp-sdk"]
 
 [dependencies]
+thiserror.workspace = true
 lo-pdp.workspace = true
 lo-pdp-sdk = { workspace = true, optional = true }
 serde.workspace = true

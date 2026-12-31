@@ -118,7 +118,13 @@ async fn combined_layers_cannot_bypass_sql_output_budget() {
         )
         .unwrap();
     }
-    assert!(ManagedSqlPolicy::new(selected, &mapping()).is_err());
+    assert!(matches!(
+        ManagedSqlPolicy::new(selected, &mapping()),
+        Err(
+            sqlguard_policy::managed::Error::Lowering(sqlguard_policy::LowerError::BudgetExceeded)
+                | sqlguard_policy::managed::Error::CombinedBudgetExceeded
+        )
+    ));
     store.close().await.unwrap();
 }
 

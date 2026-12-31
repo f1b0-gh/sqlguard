@@ -1,5 +1,5 @@
 //! Bind table references emitted by the pinned SQLGuard compiler. Values remain parameters.
-use super::Error;
+use super::{Error, InvalidCase};
 use sqlparser::{
     ast::{Ident, ObjectName, Query, Statement, VisitMut, VisitorMut},
     dialect::PostgreSqlDialect,
@@ -25,7 +25,7 @@ fn parse(sql: &str) -> Result<Box<Query>, Error> {
         .parse_statements()?;
     match statements.pop() {
         Some(Statement::Query(query)) if statements.is_empty() => Ok(query),
-        _ => Err(Error::Invalid("expected one compiler-generated SELECT")),
+        _ => Err(Error::Invalid(InvalidCase::GeneratedSelect)),
     }
 }
 
@@ -43,7 +43,7 @@ impl VisitorMut for BindPage {
                 .iter()
                 .any(|cte| cte.alias.name.value.eq_ignore_ascii_case(NAME))
         }) {
-            return ControlFlow::Break(Error::Invalid("reserved case-page CTE name"));
+            return ControlFlow::Break(Error::Invalid(InvalidCase::ReservedCte));
         }
         ControlFlow::Continue(())
     }
@@ -65,7 +65,7 @@ impl VisitorMut for BindPage {
                 if cte
                     .as_ident()
                     .is_some_and(|id| !id.value.eq_ignore_ascii_case(NAME)) => {}
-            _ => return ControlFlow::Break(Error::Invalid("unexpected SQLGuard source")),
+            _ => return ControlFlow::Break(Error::Invalid(InvalidCase::Source)),
         }
         ControlFlow::Continue(())
     }
@@ -78,7 +78,7 @@ pub(super) fn lower_generated(sql: &str, expected: usize) -> Result<String, Erro
         return Err(error);
     }
     if binding.scans != expected || binding.scans == 0 {
-        return Err(Error::Invalid("unexpected SQLGuard source count"));
+        return Err(Error::Invalid(InvalidCase::SourceCount));
     }
     // Only the deployment-owned CTE is literal. All other SQL is rendered from
     // the fully traversed compiler AST, including any nested or recursive CTE.
@@ -111,7 +111,10 @@ mod tests {
         assert!(bound.contains("'logs.events_ice_v'"));
         assert_eq!(bound.matches("FROM __soc_ursus_page").count(), 2);
         assert!(parse(&bound).is_ok());
-        assert!(lower_generated(sql, 1).is_err());
+        assert!(matches!(
+            lower_generated(sql, 1),
+            Err(Error::Invalid(InvalidCase::SourceCount))
+        ));
         Ok(())
     }
 
@@ -123,7 +126,9 @@ mod tests {
                 SELECT event_id FROM b ORDER BY event_id",
             1,
         )?;
-        let with = parse(&bound)?.with.ok_or(Error::Invalid("missing CTEs"))?;
+        let with = parse(&bound)?
+            .with
+            .ok_or(Error::Invalid(InvalidCase::MissingCtes))?;
         assert!(with.recursive);
         let names: Vec<_> = with
             .cte_tables

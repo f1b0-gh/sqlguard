@@ -1,22 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bounded complete segments and two disjoint sparse source branches.
 use super::*;
-use libwildcard::puffin::{identity::MAX_PLAN_IDS, segments::*};
+use libwildcard::puffin::{
+    identity::MAX_PLAN_IDS,
+    segments::{MAX_FILES_PER_SEGMENT, MAX_PATH_BYTES, MAX_SEGMENTS},
+};
 impl SearchIndex {
     /// Assemble validated segments. The caller must preflight aggregate byte
     /// budgets before decoding, and authenticate catalog/profile/provenance.
     pub fn from_segments(mut segments: Vec<Self>) -> Result<Self> {
-        if segments.is_empty() || segments.len() > MAX_SEGMENTS {
-            return Err("Invalid segment count".into());
+        if segments.len() > MAX_SEGMENTS {
+            return Err(Budget::Segments.into());
+        }
+        if segments.is_empty() {
+            return Err(Unsupported::SegmentCount.into());
         }
         let first = &segments[0];
         let mut paths = BTreeSet::new();
         let mut path_bytes = 0usize;
         for segment in &segments {
+            if segment.index.files.len() > MAX_FILES_PER_SEGMENT {
+                return Err(Budget::FilesPerSegment.into());
+            }
             if segment.segmented
                 || !segment.segments.is_empty()
                 || segment.index.files.is_empty()
-                || segment.index.files.len() > MAX_FILES_PER_SEGMENT
                 || segment.generation != first.generation
                 || segment.snapshot_id != first.snapshot_id
                 || segment.column_field_id != first.column_field_id
@@ -27,13 +35,16 @@ impl SearchIndex {
                 || segment.group_binding() != first.group_binding()
                 || segment.identity_binding() != first.identity_binding()
             {
-                return Err("Incompatible or nested search segment".into());
+                return Err(Unsupported::SegmentBinding.into());
             }
-            let groups = segment.groups.as_ref().ok_or("Missing segment groups")?;
+            let groups = segment
+                .groups
+                .as_ref()
+                .ok_or(Unsupported::MissingSegmentGroups)?;
             let identities = segment
                 .identities
                 .as_ref()
-                .ok_or("Missing segment identities")?;
+                .ok_or(Unsupported::MissingSegmentIdentities)?;
             let own: BTreeSet<_> = segment
                 .index
                 .files
@@ -43,12 +54,15 @@ impl SearchIndex {
             if own != groups.files().iter().map(|f| f.path.as_str()).collect()
                 || own != identities.files().iter().map(|f| f.path()).collect()
             {
-                return Err("Segment sidecar inventories differ".into());
+                return Err(Unsupported::SegmentInventory.into());
             }
             for path in own {
                 path_bytes += path.len();
-                if path_bytes > MAX_PATH_BYTES || !paths.insert(path) {
-                    return Err("Segment paths overlap or exceed budget".into());
+                if path_bytes > MAX_PATH_BYTES {
+                    return Err(Budget::SegmentPathBytes.into());
+                }
+                if !paths.insert(path) {
+                    return Err(Unsupported::SegmentOverlap.into());
                 }
             }
         }
@@ -92,10 +106,10 @@ pub(super) fn compile(
             let identities = segment
                 .identities
                 .as_ref()
-                .ok_or("Missing segment identities")?;
+                .ok_or(Unsupported::MissingSegmentIdentities)?;
             let plan = identities
                 .plan(identities.binding(), kind, &pattern, view)
-                .map_err(|_| "Invalid segment identity plan")?;
+                .map_err(|source| Unsupported::SegmentIdentityPlan { source })?;
             if plan.full_scan {
                 continue;
             }
@@ -137,8 +151,8 @@ pub(super) fn compile(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let guard_column =
-            libwildcard::antalya::ident("event_id").map_err(|_| "Invalid guard column")?;
+        let guard_column = libwildcard::antalya::ident("event_id")
+            .map_err(|source| Unsupported::GuardColumn { source })?;
         let branches = [
             Some(wildcard::expression(&format!(
                 "__soc_generation = {generation} AND __soc_path IN ({}) AND {guard_column} IN ({literals})",

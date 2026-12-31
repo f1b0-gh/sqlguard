@@ -44,25 +44,34 @@ The base function names are `count`, `min`, `max`, `sum`, `avg`, `lower`, `upper
 
 ## Execution limits and disclosure
 
-The guard accepts at most eight direct `logs` references per query and eight CTE definitions per `WITH`. It counts a CTE’s direct reads once, regardless of how often the query uses that CTE. This plan has one source. With 100 visible records the join represents 10,000 pairs, yet the query returns one count.
+Validation and compilation enforce two independent limits.
+
+- **Eight relation references per statement.** Before column resolution, the guard counts every `FROM` and `JOIN` source, including derived tables, uses of a CTE and sources inside unused definitions. A ninth reference fails with `Budget::SourceReferences`.
+- **Eight sources after CTE expansion.** The guard computes the cost of each definition in lexical order and charges that cost on every use. Joins, comma-separated sources and set branches add their costs. A constant `SELECT` costs one. Every definition and the final query must fit or the guard returns `Budget::ExpandedSources`. Each `WITH` can define up to eight CTEs.
+
+This query has three references and costs two expanded sources. Its plan reports `Compiled.sources == 1` because the compiler rewrites one direct scan. With 100 visible records the join represents 10,000 pairs, yet the query returns one count.
 
 ```sql
 WITH q AS (SELECT id FROM logs)
 SELECT count(*) FROM q a, q b
 ```
 
+Using `q` eight times would bring the statement to nine references, including the read of `logs`. Chaining CTEs can also exceed the expansion limit with fewer references. Both failures are [`Error::BudgetExceeded`](src/error.rs). [Boundary tests](tests/scope.rs)
+
 The guard accepts literal limits up to 10,000. It adds an outer `LIMIT 201` when omitted and reduces larger outer limits to 201. This limits output rows only. Require a read-only role, trusted function resolution and database limits on statement time, memory and data read. Bound concurrency and buffered output in the host. Cancel work on expiry and recheck authorization before delivery.
 
 | Engine | What to verify before deployment |
 | --- | --- |
 | PostgreSQL | The compiler adds `OFFSET 0` to each restricted scan to prevent flattening that could expose hidden rows to an error-raising predicate. The [SQL tests](tests/requirements.rs) check the emitted clause. The separate [live PG19 test](https://github.com/f1b0-gh/sqlguard/blob/main/crates/pg_ursus_sqlguard/tests/pg19.rs) compares errors on visible and hidden labels in the case-page adapter. |
-| ClickHouse | The compiler emits the scope and time conditions without an equivalent evaluation barrier. The generated SQL alone gives no assurance about errors or timing on excluded rows. Test predicate evaluation on the deployed version, source and settings before relying on such isolation. Withhold access if the required isolation is unverified. |
+| ClickHouse | Each branch computes a trusted scope, time and row decision. `arrayJoin` emits one tuple of required fields for an allowed row and zero for a denied row. Only fields extracted from that tuple reach analyst expressions. A redundant `WHERE` permits pruning. A UInt64-max `LIMIT` across the whole scan, including any search union, also blocks predicate pushdown on Antalya 26.8.34.20001. [Live regression](tests/clickhouse.rs) · [Reader settings](tests/fixtures/clickhouse.sql) |
+
+The [ClickHouse test](README.md#check-the-core-without-credentials) stores an invalid `LIKE` pattern in a synthetic MergeTree table. A query that selects the pattern on a visible row must raise an error. When only excluded rows match the marker, the same query must return the visible ID. The test repeats the probes after removing the redundant filter and scan limit from the fixture query to exercise the tuple check alone. Repeat the check on the actual source, optimizer version and settings before relying on isolation. The test covers this error path only. Timing channels remain untested.
 
 ## Remote validation
 
 [`validate_remote`](src/remote.rs) and `sql-scope --validate-remote` inspect an observed ClickHouse statement from a trusted integration. They check a single top-level log source, a literal result cap and whether the supported predicate implies the supplied scope and concrete time bounds. The requirements variant also checks the requested row comparisons. [Remote tests](tests/remote.rs) cover crossed scope pairs, missing bounds and excess limits.
 
-A successful check can still admit projection functions or `IN table` expressions. It establishes neither column privileges nor the safety of every expression, the optimizer’s evaluation order or the identity of the executed statement. Keep analyst admission separate and verify the actual remote request, bindings and privileges. The [managed wildcard validator](src/remote_policy.rs) has its own narrower scan profile.
+A successful check can still admit projection functions or `IN table` expressions. It establishes neither column privileges nor the safety of every expression, the optimizer’s evaluation order or the identity of the executed statement. Remote validation does not add the ClickHouse tuple check. Keep analyst admission separate and verify the actual remote request, bindings and privileges. The [managed wildcard validator](src/remote_policy.rs) has its own narrower scan profile.
 
 ## Optional integrations
 

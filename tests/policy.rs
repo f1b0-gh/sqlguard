@@ -245,7 +245,10 @@ fn remote_proof_refuses_combinatorial_expansion_before_enumerating() {
         &map,
     )
     .unwrap_err();
-    assert!(error.contains("state budget"), "{error}");
+    assert!(
+        matches!(error, sqlguard::Error::BudgetExceeded(_)),
+        "{error}"
+    );
 }
 
 #[test]
@@ -288,4 +291,37 @@ fn protected_text_values_survive_query_and_error_probe_rendering() {
             }).is_break(), "{sql}");
         }
     }
+}
+
+#[test]
+fn policy_errors_preserve_the_lowering_reason() {
+    use sqlguard_policy::LowerError;
+    use std::error::Error as _;
+    let err = policy::compile(
+        "SELECT event_id FROM logs",
+        &scopes(),
+        Engine::Postgres,
+        &access(),
+        &[],
+        &program(SOURCE),
+        &BTreeMap::new(),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        sqlguard::Error::Unsupported(sqlguard::Unsupported::Policy {
+            source: LowerError::IncompleteMapping
+        })
+    ));
+    assert_eq!(
+        err.source().unwrap().downcast_ref::<LowerError>(),
+        Some(&LowerError::IncompleteMapping)
+    );
+    let err = sqlguard::Error::from(LowerError::BudgetExceeded);
+    assert!(matches!(
+        err,
+        sqlguard::Error::BudgetExceeded(sqlguard::Budget::PolicySql {
+            source: LowerError::BudgetExceeded
+        })
+    ));
 }

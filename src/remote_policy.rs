@@ -80,16 +80,16 @@ pub fn validate_wildcard_remote(
     scan_row_cap: u64,
 ) -> Result<()> {
     if !(1..=10000).contains(&scan_row_cap) {
-        return Err("Wildcard native scan envelope is outside the qualified range".into());
+        return Err(Budget::WildcardScanRows.into());
     }
     fn bound(value: &str) -> Result<String> {
         let utc = chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
-            .map_err(|_| "Invalid wildcard UTC time bound")?
+            .map_err(|source| Unsupported::WildcardTimeBound { source })?
             .and_utc();
         if !utc.timestamp_subsec_nanos().is_multiple_of(1000)
             || utc.timestamp_subsec_nanos() >= 1_000_000_000
         {
-            return Err("Wildcard bound exceeds microsecond precision".into());
+            return Err(Unsupported::WildcardTimePrecision.into());
         }
         Ok(format!(
             "fromUnixTimestamp64Micro({}, 'UTC')",
@@ -126,7 +126,7 @@ fn validate_layer(
         .iter()
         .any(|name| !mapping.values().any(|column| column == name))
     {
-        return Err("Non-null evidence contains an unmapped policy field".into());
+        return Err(Denial::UnmappedEvidence.into());
     }
     let plan = lower(program, mapping, PolicyDialect::ClickHouse)?;
     let expected_query = parse(
@@ -136,9 +136,12 @@ fn validate_layer(
     let native_query = parse(sql, Engine::ClickHouse)?;
     let predicate_of = |query: &Query| -> Result<Expr> {
         let SetExpr::Select(select) = query.body.as_ref() else {
-            return Err("Expected a SELECT".into());
+            return Err(Unsupported::ExpectedSelect.into());
         };
-        select.selection.clone().ok_or("Missing predicate".into())
+        select
+            .selection
+            .clone()
+            .ok_or(Error::Denied(Denial::MissingPredicate))
     };
     let expected = predicate_of(&expected_query)?;
     let actual = predicate_of(&native_query)?;
@@ -148,8 +151,8 @@ fn validate_layer(
         nodes: usize,
     }
     impl Visitor for Inspect {
-        type Break = String;
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<String> {
+        type Break = Error;
+        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Error> {
             self.nodes += 1;
             match expr {
                 Expr::Value(v) => {
@@ -163,7 +166,7 @@ fn validate_layer(
                 _ => {}
             }
             if self.nodes > 1024 || self.strings.len() > 64 {
-                ControlFlow::Break("Compiled-policy proof exceeds expression budget".into())
+                ControlFlow::Break(Budget::ProofExpressions.into())
             } else {
                 ControlFlow::Continue(())
             }
@@ -188,10 +191,15 @@ fn validate_layer(
     let values = string_domain(inspect.strings, fields.len());
     let states = values
         .len()
-        .checked_pow(fields.len().try_into().map_err(|_| "Proof field budget")?)
-        .ok_or("Proof state overflow")?;
+        .checked_pow(
+            fields
+                .len()
+                .try_into()
+                .map_err(|source| Budget::ProofFields { source })?,
+        )
+        .ok_or(Budget::ProofOverflow)?;
     if states > 65536 {
-        return Err("Compiled-policy proof exceeds state budget".into());
+        return Err(Budget::ProofStates.into());
     }
     let mut assignments = BTreeMap::new();
     for mut index in 0..states {
@@ -221,7 +229,7 @@ fn validate_layer(
         // policy is never a proof of permission. Extra native filters can only
         // narrow the admitted predicate, never justify dropping a policy clause.
         if eval(&actual, &row) & TRUE != 0 && eval(&expected, &row) != TRUE {
-            return Err("Remote predicate does not establish the compiled policy".into());
+            return Err(Denial::RemotePolicy.into());
         }
     }
     Ok(())

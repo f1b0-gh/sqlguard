@@ -2,7 +2,7 @@
 //! restrictions, not a policy language, PDP, grant issuer or GNAP adapter.
 //! V1 is a conjunction over string-valued fixture owner/source-IP attributes.
 //! Missing/NULL values never satisfy a restriction, including not-equal.
-use super::{ColumnAccess, Result};
+use super::{Budget, ColumnAccess, Denial, Result, Unsupported};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -70,21 +70,23 @@ impl Requirements {
     }
     pub fn validate(&self) -> Result<()> {
         if self.version != 1 || !self.unsupported_requirements.is_empty() {
-            return Err("Policy requires unsupported enforcement capabilities".into());
+            return Err(Unsupported::PolicyCapabilities.into());
         }
         if self.rows.len() > 8 || self.forbidden_columns.len() > 128 {
-            return Err("Policy requirements exceed admission budget".into());
+            return Err(Budget::PolicyRequirements.into());
         }
         for row in &self.rows {
             // A deliberately narrow shared literal profile, not SQL escaping or
             // general IP/CIDR semantics. In particular reject quotes/backslashes.
-            if row.value().len() > 128
-                || !row
-                    .value()
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._@:- ".contains(&c))
+            if row.value().len() > 128 {
+                return Err(Budget::PolicyValueBytes.into());
+            }
+            if !row
+                .value()
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._@:- ".contains(&c))
             {
-                return Err("Policy value outside the qualified string profile".into());
+                return Err(Unsupported::PolicyValue.into());
             }
         }
         Ok(())
@@ -115,9 +117,7 @@ impl Requirements {
             if !native.available.iter().any(|c| c == row.field().column())
                 || !native.allowed.iter().any(|c| c == row.field().column())
             {
-                return Err(
-                    "Required policy attribute is not available to this native reader".into(),
-                );
+                return Err(Denial::RequiredAttribute.into());
             }
         }
         if self
@@ -125,7 +125,7 @@ impl Requirements {
             .iter()
             .any(|field| !native.available.contains(field))
         {
-            return Err("Policy names a field outside the authoritative schema".into());
+            return Err(Denial::UnknownPolicyColumn.into());
         }
         Ok(ColumnAccess {
             available: native.available.clone(),

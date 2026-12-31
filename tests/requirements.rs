@@ -65,7 +65,11 @@ fn requirements() -> Requirements {
     ],"forbidden_columns":["message"],"unsupported_requirements":[]}))
     .unwrap()
 }
-fn compile(sql: &str, requirements: &Requirements, engine: Engine) -> Result<String, String> {
+fn compile(
+    sql: &str,
+    requirements: &Requirements,
+    engine: Engine,
+) -> Result<String, sqlguard::Error> {
     compile_with_requirements(
         sql,
         &[Scope {
@@ -150,7 +154,7 @@ fn unsupported_requirements_and_unrepresentable_values_reject() {
 }
 
 #[test]
-fn postgres_keeps_each_analyst_predicate_outside_the_authorized_scan() {
+fn each_restricted_scan_has_its_engines_predicate_barrier() {
     let sql = "SELECT event_id FROM logs UNION ALL SELECT event_id FROM logs";
     for engine in [
         sqlguard::Engine::Postgres,
@@ -162,4 +166,21 @@ fn postgres_keeps_each_analyst_predicate_outside_the_authorized_scan() {
     }
     let clickhouse = sqlguard::compile(sql, &[], sqlguard::Engine::ClickHouse).unwrap();
     assert!(!clickhouse.sql.contains("OFFSET 0"));
+    assert_eq!(
+        clickhouse.sql.matches("LIMIT 18446744073709551615").count(),
+        2
+    );
+    for gate in [
+        "arrayJoin(if(__soc_allowed, [tuple(",
+        "tupleElement(__soc_tuple, 1)",
+        "AS __soc_source WHERE __soc_allowed LIMIT 18446744073709551615",
+    ] {
+        assert_eq!(
+            clickhouse.sql.matches(gate).count(),
+            2,
+            "{}",
+            clickhouse.sql
+        );
+    }
+    assert!(clickhouse.sql.ends_with("LIMIT 201"));
 }

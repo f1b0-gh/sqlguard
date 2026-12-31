@@ -1,38 +1,32 @@
 //! SOC interpretation of LO's pinned host mapping and complete selection.
 //! Plans remain diagnostics until the host holds the original selection fence
 //! and independently authorizes the caller, native cohort and output delivery.
-use crate::{Dialect, FieldMapping, SqlPlan, and, lower, or};
+use crate::{Dialect, FieldMapping, LowerError, SqlPlan, and, lower, or};
 use lo_pdp_sdk::{CompilerMapping, PreparedCompilation};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
     sync::Arc,
 };
 
 mod alerts;
 pub use alerts::ManagedAlertPolicy;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Selection and native mapping do not match")]
     MappingBinding,
+    #[error("Unsupported SOC native mapping contract")]
     UnsupportedHostBinding,
+    #[error("Invalid SOC native mapping document")]
+    InvalidHostBinding(#[source] serde_json::Error),
+    #[error("Mandatory layers disagree on field obligations")]
     InconsistentFields,
-    Lowering(String),
+    #[error("{0}")]
+    Lowering(#[from] LowerError),
+    #[error("Combined SQL lowering exceeds budget")]
+    CombinedBudgetExceeded,
 }
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MappingBinding => f.write_str("Selection and native mapping do not match"),
-            Self::UnsupportedHostBinding => f.write_str("Unsupported SOC native mapping contract"),
-            Self::InconsistentFields => {
-                f.write_str("Mandatory layers disagree on field obligations")
-            }
-            Self::Lowering(message) => f.write_str(message),
-        }
-    }
-}
-impl std::error::Error for Error {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,7 +50,7 @@ fn binding(
         return Err(Error::MappingBinding);
     }
     let binding: Binding = serde_json::from_value(mapping.host_binding().clone())
-        .map_err(|_| Error::UnsupportedHostBinding)?;
+        .map_err(Error::InvalidHostBinding)?;
     let field_binding = match binding.version {
         1 => mapping.host_binding().get("field_policy_digest").is_none(),
         2 => binding.field_policy_digest.as_ref().is_some_and(|digest| {
@@ -145,14 +139,12 @@ fn compose(
         return Err(Error::InconsistentFields);
     }
     for layer in selection.layers() {
-        let plan = lower(layer.program(), mapping, dialect).map_err(Error::Lowering)?;
-        allow = and(&allow, &plan.allow_sql).map_err(Error::Lowering)?;
+        let plan = lower(layer.program(), mapping, dialect)?;
+        allow = and(&allow, &plan.allow_sql)?;
         // Evaluate each layer's error domain, including when another layer denies.
-        errors = or(&errors, &plan.error_sql).map_err(Error::Lowering)?;
+        errors = or(&errors, &plan.error_sql)?;
         if allow.len() + errors.len() > 65536 {
-            return Err(Error::Lowering(
-                "Combined SQL lowering exceeds budget".into(),
-            ));
+            return Err(Error::CombinedBudgetExceeded);
         }
         for field in plan.required_fields {
             if let Some(previous) = fields.get(&field.attribute) {

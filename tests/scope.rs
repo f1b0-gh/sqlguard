@@ -261,3 +261,79 @@ fn clickhouse_keeps_adjacent_decoded_apostrophes() {
         compiled.sql
     );
 }
+
+#[test]
+fn repeated_ctes_share_the_eight_source_budget() {
+    let eight =
+        "WITH q AS (SELECT * FROM logs) SELECT count(*) FROM q a, q b, q c, q d, q e, q f, q g";
+    let split = "WITH q AS (SELECT event_id FROM logs),
+        used AS (SELECT a.event_id FROM q a, q b, q c, q d),
+        discarded AS (SELECT a.event_id FROM q a, q b, q c)
+        SELECT event_id FROM used";
+    for engine in [
+        Engine::Postgres,
+        Engine::PostgresWildcard,
+        Engine::ClickHouse,
+    ] {
+        let plan = compile(eight, &scopes(), engine).unwrap();
+        assert_eq!(plan.sources, 1);
+        assert_eq!(plan.sql.matches("logs.events_ice_v").count(), 1);
+        for sql in [
+            format!("{eight}, q h"),
+            format!("{eight}, logs h"),
+            split.into(),
+        ] {
+            for err in [
+                compile(&sql, &scopes(), engine).unwrap_err(),
+                sqlguard::validate(&sql, engine).unwrap_err(),
+            ] {
+                assert!(
+                    matches!(
+                        err,
+                        sqlguard::Error::BudgetExceeded(sqlguard::Budget::SourceReferences)
+                    ),
+                    "{sql}: {err}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn chained_ctes_charge_each_transitive_reference() {
+    let ctes = "WITH q AS (SELECT event_id FROM logs),
+        pairs AS (SELECT a.event_id FROM q a JOIN q b ON a.event_id = b.event_id),
+        four AS (SELECT a.event_id FROM pairs a, pairs b)";
+    for engine in [Engine::Postgres, Engine::ClickHouse] {
+        let eight = format!("{ctes} SELECT count(*) FROM four a, four b");
+        assert_eq!(compile(&eight, &scopes(), engine).unwrap().sources, 1);
+        let nine = format!("{eight} UNION ALL SELECT count(*) FROM q");
+        assert!(matches!(
+            compile(&nine, &scopes(), engine),
+            Err(sqlguard::Error::BudgetExceeded(
+                sqlguard::Budget::ExpandedSources
+            ))
+        ));
+        assert!(matches!(
+            sqlguard::validate(&nine, engine),
+            Err(sqlguard::Error::BudgetExceeded(
+                sqlguard::Budget::ExpandedSources
+            ))
+        ));
+    }
+}
+
+#[test]
+fn fan_out_follows_lexical_scope_and_counts_constant_relations() {
+    let nested = "WITH q AS (SELECT event_id FROM logs)
+        SELECT count(*) FROM (WITH q AS (SELECT a.event_id FROM q a, q b, q c)
+                              SELECT * FROM q) x, q a, q b";
+    let constants =
+        "WITH q AS (SELECT 1 AS x) SELECT count(*) FROM logs, q a, q b, q c, q d, q e, q f, q g";
+    for engine in [Engine::Postgres, Engine::ClickHouse] {
+        for sql in [nested, constants] {
+            assert!(compile(sql, &scopes(), engine).is_ok(), "{sql}");
+            assert!(compile(&format!("{sql}, q h"), &scopes(), engine).is_err());
+        }
+    }
+}

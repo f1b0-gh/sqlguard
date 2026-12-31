@@ -1,7 +1,7 @@
 //! Managed disclosure for one retained PGU2 page. The trusted host supplies the
 //! original deployment selection, immutable case labels and independent query
 //! entitlement. Only the analyst SQL originates outside that boundary.
-use crate::{CasePage, Error, QueryAccess, columns, lower_generated};
+use crate::{CasePage, Error, InvalidCase, QueryAccess, columns, lower_generated};
 use sqlguard::{ColumnAccess, Engine};
 use sqlguard_policy::managed::ManagedSqlPolicy;
 use sqlx_core::query_as::query_as;
@@ -27,7 +27,7 @@ async fn actor(conn: &mut PgConnection) -> Result<String, Error> {
     .fetch_one(conn)
     .await?;
     if db <= 0 || role <= 0 {
-        return Err(Error::Invalid("missing database or effective role"));
+        return Err(Error::Invalid(InvalidCase::MissingIdentity));
     }
     Ok(format!("Role::\"{db}/{role}\""))
 }
@@ -46,18 +46,14 @@ fn bind(request: &ManagedRequest<'_>, principal: &str) -> Result<(), Error> {
             .as_object()
             .is_some_and(|values| values.is_empty())
     {
-        return Err(Error::Invalid(
-            "managed deployment, field policy or principal mismatch",
-        ));
+        return Err(Error::Invalid(InvalidCase::DeploymentMismatch));
     }
     if managed
         .mapping()
         .values()
         .any(|name| !matches!(name.as_str(), "event_id" | "host_group" | "tier" | "label"))
     {
-        return Err(Error::Invalid(
-            "managed resource attributes require staged text columns",
-        ));
+        return Err(Error::Invalid(InvalidCase::AttributeType));
     }
     Ok(())
 }
@@ -109,7 +105,7 @@ pub async fn execute(
     let fence = selection.fence(request.deadline.into()).await?;
     fence.check()?;
     if Instant::now() >= request.deadline {
-        return Err(Error::Invalid("managed delivery deadline elapsed"));
+        return Err(Error::Invalid(InvalidCase::Deadline));
     }
     deliver(&rows)
 }

@@ -1,6 +1,6 @@
 //! Resolve the supported logical relation before scope injection. Authority is
 //! supplied by trusted server code, never extracted from analyst SQL.
-use super::{Engine, Result, expression, ident, name};
+use super::{Budget, Denial, Engine, Result, Unsupported, expression, ident, name};
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::*;
 use std::{
@@ -34,7 +34,7 @@ impl Environment {
     fn append(&mut self, other: Self) -> Result<()> {
         for (key, columns) in other.qualified {
             if self.qualified.insert(key, columns).is_some() {
-                return Err("Duplicate relation alias".into());
+                return Err(Unsupported::DuplicateRelationAlias.into());
             }
         }
         self.unqualified.extend(other.unqualified);
@@ -47,23 +47,26 @@ pub(super) fn resolve(
     access: &ColumnAccess,
     engine: Engine,
 ) -> Result<Vec<String>> {
-    if access.available.is_empty() || access.available.len() > 128 {
-        return Err("Invalid logical log schema".into());
+    if access.available.len() > 128 {
+        return Err(Budget::SchemaColumns.into());
+    }
+    if access.available.is_empty() {
+        return Err(Unsupported::EmptySchema.into());
     }
     let mut schema = HashSet::new();
     for column in &access.available {
         ident(&Ident::with_quote('"', column), engine)?;
         if !schema.insert(column.clone()) {
-            return Err("Duplicate schema column".into());
+            return Err(Unsupported::DuplicateSchemaColumn.into());
         }
     }
     let allowed: HashSet<_> = access.allowed.iter().cloned().collect();
     if allowed.len() != access.allowed.len() || !allowed.is_subset(&schema) {
-        return Err("Invalid column authority".into());
+        return Err(Denial::ColumnAuthority.into());
     }
     for required in ["host_group", "tier", "ts"] {
         if !schema.contains(required) {
-            return Err("Schema lacks a policy/time column".into());
+            return Err(Denial::MissingScopeColumn.into());
         }
     }
     let mut resolver = Resolver {
@@ -90,21 +93,21 @@ struct Resolver<'a> {
 impl Resolver<'_> {
     fn authorize(&mut self, columns: &BTreeSet<String>) -> Result<()> {
         if columns.iter().any(|c| !self.allowed.contains(c)) {
-            return Err("Query uses a column outside its authorized schema".into());
+            return Err(Denial::ColumnAccess.into());
         }
         self.needed.extend(columns.iter().cloned());
         Ok(())
     }
 
     fn lookup(&self, ids: &[Ident], env: &Environment) -> Result<Column> {
-        let label = ident(ids.last().ok_or("Missing column")?, self.engine)?;
+        let label = ident(ids.last().ok_or(Unsupported::MissingColumn)?, self.engine)?;
         let columns = match ids {
             [_] => &env.unqualified,
             [qualifier, _] => env
                 .qualified
                 .get(&ident(qualifier, self.engine)?)
-                .ok_or("Unknown relation qualifier")?,
-            _ => return Err("Unsupported column reference".into()),
+                .ok_or(Unsupported::UnknownQualifier)?,
+            _ => return Err(Unsupported::ColumnReference.into()),
         };
         let matches: Vec<_> = columns
             .iter()
@@ -112,8 +115,8 @@ impl Resolver<'_> {
             .collect();
         match matches.as_slice() {
             [column] => Ok((*column).clone()),
-            [] => Err(format!("Unknown column in logical query: {label}")),
-            _ => Err("Ambiguous column in logical query".into()),
+            [] => Err(Unsupported::UnknownColumn { name: label }.into()),
+            _ => Err(Unsupported::AmbiguousColumn.into()),
         }
     }
 
@@ -157,7 +160,7 @@ impl Resolver<'_> {
         };
         let _ = expr.visit(&mut refs);
         if refs.invalid_star {
-            return Err("Only unqualified count(*) is supported".into());
+            return Err(Unsupported::CountWildcard.into());
         }
         let mut dependencies = BTreeSet::new();
         for ids in refs.ids {
@@ -174,7 +177,7 @@ impl Resolver<'_> {
         depth: usize,
     ) -> Result<Columns> {
         if depth > 16 {
-            return Err("Query nesting limit exceeded".into());
+            return Err(Budget::QueryDepth.into());
         }
         let mut ctes = parent.clone();
         if let Some(with) = &mut q.with {
@@ -182,7 +185,7 @@ impl Resolver<'_> {
             for cte in &mut with.cte_tables {
                 let key = ident(&cte.alias.name, self.engine)?;
                 if !local.insert(key.clone()) || key == "logs" {
-                    return Err("Duplicate or shadowing CTE".into());
+                    return Err(Unsupported::DuplicateCte.into());
                 }
                 let columns = self.query(&mut cte.query, &ctes, depth + 1)?;
                 named_columns(&columns)?;
@@ -208,7 +211,7 @@ impl Resolver<'_> {
         depth: usize,
     ) -> Result<(Columns, Environment)> {
         if depth > 24 {
-            return Err("Query nesting limit exceeded".into());
+            return Err(Budget::QueryDepth.into());
         }
         match body {
             SetExpr::Query(q) => Ok((self.query(q, ctes, depth + 1)?, Environment::default())),
@@ -216,7 +219,7 @@ impl Resolver<'_> {
                 let (mut a, _) = self.body(left, ctes, depth + 1)?;
                 let (b, _) = self.body(right, ctes, depth + 1)?;
                 if a.len() != b.len() {
-                    return Err("Set branches have different column counts".into());
+                    return Err(Unsupported::SetColumnCount.into());
                 }
                 for (a, b) in a.iter_mut().zip(b) {
                     a.origins.extend(b.origins);
@@ -238,7 +241,7 @@ impl Resolver<'_> {
                             | JoinOperator::Right(c)
                             | JoinOperator::RightOuter(c)
                             | JoinOperator::FullOuter(c) => c,
-                            _ => return Err("Unsupported join".into()),
+                            _ => return Err(Unsupported::Join.into()),
                         };
                         match constraint {
                             JoinConstraint::On(expr) => {
@@ -251,7 +254,7 @@ impl Resolver<'_> {
                                 for n in names {
                                     let label = name(n, self.engine)?;
                                     if !labels.insert(label.clone()) {
-                                        return Err("Duplicate USING key".into());
+                                        return Err(Unsupported::DuplicateUsingKey.into());
                                     }
                                     let id = Ident::with_quote('"', &label);
                                     let mut left =
@@ -267,7 +270,9 @@ impl Resolver<'_> {
                                 }));
                                 joined.unqualified = keys;
                             }
-                            _ => return Err("Join requires ON or USING".into()),
+                            _ => {
+                                return Err(Unsupported::JoinConstraint.into());
+                            }
                         }
                     }
                     env.append(joined)?;
@@ -287,8 +292,10 @@ impl Resolver<'_> {
                                     let direct = match expr {
                                         Expr::Identifier(id) => ident(id, self.engine)? == label,
                                         Expr::CompoundIdentifier(ids) => {
-                                            ident(ids.last().ok_or("Missing column")?, self.engine)?
-                                                == label
+                                            ident(
+                                                ids.last().ok_or(Unsupported::MissingColumn)?,
+                                                self.engine,
+                                            )? == label
                                         }
                                         _ => false,
                                     };
@@ -298,14 +305,14 @@ impl Resolver<'_> {
                                             .iter()
                                             .any(|c| c.label.as_ref() == Some(&label))
                                     {
-                                        return Err("Output alias shadows an input column; use a distinct alias".into());
+                                        return Err(Unsupported::ShadowedColumn.into());
                                     }
                                     Some(label)
                                 }
                                 _ => match expr {
                                     Expr::Identifier(id) => Some(ident(id, self.engine)?),
                                     Expr::CompoundIdentifier(ids) => Some(ident(
-                                        ids.last().ok_or("Missing column")?,
+                                        ids.last().ok_or(Unsupported::MissingColumn)?,
                                         self.engine,
                                     )?),
                                     _ => None,
@@ -328,14 +335,14 @@ impl Resolver<'_> {
                             let columns = env
                                 .qualified
                                 .get(&name(n, self.engine)?)
-                                .ok_or("Unknown wildcard qualifier")?;
+                                .ok_or(Unsupported::WildcardQualifier)?;
                             self.expand(columns, &mut projection, &mut outputs)?;
                         }
-                        _ => return Err("Unsupported projection".into()),
+                        _ => return Err(Unsupported::Projection.into()),
                     }
                 }
                 if projection.is_empty() {
-                    return Err("No authorized output columns".into());
+                    return Err(Denial::NoOutputColumns.into());
                 }
                 select.projection = projection;
                 if let GroupByExpr::Expressions(exprs, _) = &select.group_by {
@@ -350,7 +357,7 @@ impl Resolver<'_> {
                 }
                 Ok((outputs, env))
             }
-            _ => Err("Only SELECT query bodies are supported".into()),
+            _ => Err(Unsupported::QueryBody.into()),
         }
     }
 
@@ -367,7 +374,7 @@ impl Resolver<'_> {
             let label = column
                 .label
                 .as_ref()
-                .ok_or("Alias computed columns before using a wildcard")?;
+                .ok_or(Unsupported::WildcardNeedsAlias)?;
             self.authorize(&column.origins)?;
             let id = Ident::with_quote('"', label);
             let expr = match &column.qualifier {
@@ -402,7 +409,7 @@ impl Resolver<'_> {
                         })
                         .collect()
                 } else {
-                    ctes.get(&key).ok_or("Unknown logical relation")?.clone()
+                    ctes.get(&key).ok_or(Denial::UnknownRelation)?.clone()
                 };
                 let qualifier = alias
                     .as_ref()
@@ -424,7 +431,7 @@ impl Resolver<'_> {
                         .transpose()?,
                 )
             }
-            _ => return Err("Unsupported logical source".into()),
+            _ => return Err(Unsupported::LogicalSource.into()),
         };
         for column in &mut columns {
             column.qualifier = qualifier.clone();
@@ -442,12 +449,9 @@ impl Resolver<'_> {
 fn named_columns(columns: &[Column]) -> Result<()> {
     let mut labels = HashSet::new();
     for c in columns {
-        let label = c
-            .label
-            .as_ref()
-            .ok_or("Use explicit aliases for computed columns in a CTE or derived table")?;
+        let label = c.label.as_ref().ok_or(Unsupported::MissingOutputAlias)?;
         if !labels.insert(label) {
-            return Err("Use unique column names in a CTE or derived table".into());
+            return Err(Unsupported::DuplicateOutputName.into());
         }
     }
     Ok(())

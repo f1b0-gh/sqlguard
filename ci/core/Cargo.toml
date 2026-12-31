@@ -1,0 +1,19 @@
+# A path consumer selects the actual package and its default tests without
+# resolving optional workspace members or their private registry patches.
+[workspace]
+
+[package]
+name = "sqlguard-core-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sqlguard = { path = "../.." }
+
+[profile.dev]
+debug = 0
+
+[[test]]
+name = "api"
+path = "api.rs"

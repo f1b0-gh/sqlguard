@@ -270,7 +270,7 @@ async fn managed_pgu2_disclosure() -> TestResult {
     .await;
     assert!(matches!(
         filtered,
-        Err(Error::Invalid("managed policy reported a record error"))
+        Err(Error::Invalid(pg_ursus_sqlguard::InvalidCase::RecordError))
     ));
     let mut incorrect = trusted(analyst_sql);
     incorrect.mapping_digest = FIELDS;

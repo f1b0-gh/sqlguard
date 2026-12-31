@@ -2381,11 +2381,24 @@ dependencies = [
  "chrono",
  "libwildcard",
  "lo-pdp",
+ "serde",
+ "serde_json",
+ "sqlguard-policy",
+ "sqlparser",
+ "thiserror",
+]
+
+[[package]]
+name = "sqlguard-managed-tests"
+version = "0.1.1"
+dependencies = [
+ "lo-pdp",
  "lo-pdp-sdk",
  "lo-policy-journal",
  "lo-storage-policy",
  "serde",
  "serde_json",
+ "sqlguard",
  "sqlguard-policy",
  "sqlparser",
  "tokio",
@@ -2401,6 +2414,7 @@ dependencies = [
  "lo-storage-policy",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 
