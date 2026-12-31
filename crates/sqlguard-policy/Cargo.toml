@@ -3,7 +3,7 @@ name = "sqlguard-policy"
 version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
-publish = ["kellnr"]
+publish = ["gitea"]
 
 [features]
 default = []
@@ -17,7 +17,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 lo-policy-journal.workspace = true
-lo-storage-slatedb.workspace = true
+lo-storage-policy.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
 [[example]]

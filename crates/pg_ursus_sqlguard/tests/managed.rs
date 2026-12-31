@@ -10,7 +10,7 @@ use lo_pdp_sdk::{
     ManagementCaller,
 };
 use lo_policy_journal::evidence::PolicyEvidenceReference;
-use lo_storage_slate_core::{
+use lo_storage_policy::{
     object_store::memory::InMemory,
     policy::{Clock, Config, Error as StoreError, PolicyStore},
     protection::Aes256Gcm,
