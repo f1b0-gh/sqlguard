@@ -17,7 +17,7 @@ The [adapter error](src/lib.rs) carries a `sqlguard::Error` in `Error::Guard` an
 
 ## Install and check the adapter
 
-Use Rust 1.99.1 and a SQLGuard checkout at `../sqlguard` relative to the application. Follow the [Gitea configuration and access instructions](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#try-the-rust-api) in the application workspace. From the application root, add the adapter and the crate that provides `Scope`.
+Use Rust 1.101.0 and a SQLGuard checkout at `../sqlguard` relative to the application. Follow the [Gitea configuration and access instructions](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#try-the-rust-api) in the application workspace. From the application root, add the adapter and the crate that provides `Scope`.
 
 ```sh
 cargo add pg_ursus_sqlguard --path ../sqlguard/crates/pg_ursus_sqlguard
