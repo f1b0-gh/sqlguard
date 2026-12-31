@@ -1,5 +1,9 @@
 # Live PG19 fixture
 
+A query can finish after a case grant or a managed policy has changed. These tests run the [PostgreSQL adapter](../README.md) against a real governed page and delay a reply so the test can revoke access before delivery. The [adapter architecture](../ARCHITECTURE.md) shows where each check happens.
+
+## Prerequisites
+
 Run from the SQLGuard repository root on Linux with Rust 1.99.1. Use a disposable PostgreSQL 19 cluster with pg_ursus 0.1.3 installed. The postmaster must inherit `URSUS_PAGE_POLICY=1`, the absolute `URSUS_PAGE_SOCKET` path and `URSUS_PAGE_SERVER_UID` for the process serving that socket. The backend and coordinator require an owner-controlled socket directory. The coordinator checks the backend against the enrolled postmaster, executable, unified cgroup and PID namespace. With a containerized PG19, use the postmaster PID visible from the coordinator and mount the socket directory at the same path. [Extension setup](https://github.com/f1b0-gh/ursus/blob/pg_ursus-v0.1.3/extensions/pg_ursus/README.md)
 
 Set `PGHOST` to the PostgreSQL Unix socket **directory**, and set `PGPORT`, `PGDATABASE` and `PGUSER` for a disposable database administrator. Configure local authentication for the test logins. Use an owned private campaign with its existing temporary, test, Cargo and disabled-spill directories. Set `PG_URSUS_FIXTURE_ROOT` to an **unused child path** inside it. The two test roles used by the acceptance suite and the other six timing roles have the names `pgq_guard_actor_0` through `pgq_guard_actor_7`.

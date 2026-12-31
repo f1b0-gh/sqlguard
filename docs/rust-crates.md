@@ -1,19 +1,9 @@
-# Rust crates in sqlguard
+# Rust crates in SQLGuard
 
-## pg_ursus_sqlguard
+The host needs to decide which log rows and fields it can show an analyst. Start with the query compiler, add the policy adapter when the rules come from a policy program, and use the PostgreSQL adapter for a governed Ursus case page.
 
-Executes SQLGuard queries over governed pg_ursus case pages on PostgreSQL 19. Install the compatible pg_ursus extension before running the adapter.
-
-Library target `pg_ursus_sqlguard`. [Manifest](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/pg_ursus_sqlguard/Cargo.toml) · [Library source](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/pg_ursus_sqlguard/src/lib.rs) · [User guide](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/pg_ursus_sqlguard/README.md)
-
-## sqlguard
-
-Compiles bounded read-only SQL and applies trusted scopes to each base relation. Use the result with the original scope and authorization checks.
-
-Library target `sqlguard`. Executable `sql-scope`. [Manifest](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/Cargo.toml) · [Library source](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/src/lib.rs) · [Command source](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/src/main.rs) · [User guide](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/README.md)
-
-## sqlguard-policy
-
-Projects supported SOC policy conditions into SQL. Enforce all remaining runtime obligations before releasing the query result.
-
-Library target `sqlguard_policy`. Executable `sqlguard-policy`. [Manifest](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/sqlguard-policy/Cargo.toml) · [Library source](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/sqlguard-policy/src/lib.rs) · [Command source](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/sqlguard-policy/src/main.rs) · [User guide](https://github.com/f1b0-gh/sqlguard/blob/ed51a332f439eaa8b46d21a5992173806d97c54b/crates/sqlguard-policy/README.md)
+| Package | Rust library | Command | Responsibility |
+| --- | --- | --- | --- |
+| [sqlguard](../README.md) | [`sqlguard`](../src/lib.rs) | [`sql-scope`](../src/main.rs) | Resolve fields and add scope and time checks to each log scan. [Design](../ARCHITECTURE.md) · [Manifest](../Cargo.toml) |
+| [sqlguard-policy](https://github.com/f1b0-gh/sqlguard/blob/main/crates/sqlguard-policy/README.md) | [`sqlguard_policy`](https://github.com/f1b0-gh/sqlguard/blob/main/crates/sqlguard-policy/src/lib.rs) | [`sqlguard-policy`](https://github.com/f1b0-gh/sqlguard/blob/main/crates/sqlguard-policy/src/main.rs) | Generate access and error predicates. [Design](https://github.com/f1b0-gh/sqlguard/blob/main/crates/sqlguard-policy/ARCHITECTURE.md) · [Manifest](https://github.com/f1b0-gh/sqlguard/blob/main/crates/sqlguard-policy/Cargo.toml) |
+| [pg_ursus_sqlguard](https://github.com/f1b0-gh/sqlguard/blob/main/crates/pg_ursus_sqlguard/README.md) | [`pg_ursus_sqlguard`](https://github.com/f1b0-gh/sqlguard/blob/main/crates/pg_ursus_sqlguard/src/lib.rs) | Library only | Execute on one PostgreSQL 19 case page and recheck the grant before returning rows. [Design](https://github.com/f1b0-gh/sqlguard/blob/main/crates/pg_ursus_sqlguard/ARCHITECTURE.md) · [Manifest](https://github.com/f1b0-gh/sqlguard/blob/main/crates/pg_ursus_sqlguard/Cargo.toml) |

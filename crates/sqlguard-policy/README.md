@@ -1,18 +1,49 @@
 # SQLGuard policy adapter
 
-`sqlguard_policy::lower(program, mapping, dialect)` converts an LO-1 compiler `Program` and a trusted attribute-to-column mapping to a PostgreSQL or ClickHouse `SqlPlan`. Use both `allow_sql` and `error_sql`, and verify the schema contracts and runtime obligations. A record error withholds the complete result even when an analyst filter or limit would exclude that record.
+A log policy may allow only rows owned by Alice and require every row to have an owner. Silently filtering out a row with a missing owner would hide a policy error. SQLGuard Policy generates two SQL predicates so the host can select allowed rows and withhold the entire result if any record fails the policy check.
 
-The `managed` feature accepts the SDK's complete `PreparedCompilation` through `managed::ManagedSqlPolicy::new`. The adapter intersects all selected layers, unions their record-error predicates, and retains the original selection and mapping. The host checks the original store fence, expiry, field policy and native execution conditions.
+[`sqlguard_policy::lower`](src/lib.rs) takes an LO-1 compiler `Program`, a trusted attribute-to-column mapping and a dialect. The returned `SqlPlan` contains `allow_sql`, `error_sql`, field mappings and the checks the host still has to perform. The [architecture](ARCHITECTURE.md) explains how a missing field differs from a denial.
 
-Supported log mappings use the `logs.events_ice_v` relation and `soc-log-text-v1` semantics. The separate PostgreSQL alert adapter `ManagedAlertPolicy` uses `public.alerts`, `soc-alert-text-v1`, and a version 2 mapping with a pinned field-policy digest. The host verifies native text, deterministic comparison and NULL semantics for the actual source.
+## Inspect a policy without a database
 
-For diagnostics, the policy binary accepts a JSON object containing a compiler `policy` input and a `mapping` object on standard input. It emits the program and both dialects' plans, up to the 262,144-byte output limit. Its 131,072-byte input limit and refusal exit code 2 are part of the CLI contract.
+From the SQLGuard checkout root, use Rust 1.99.1 and [private Gitea package access](https://github.com/f1b0-gh/sqlguard/blob/main/README.md#workspace-and-private-registry). This request maps the required policy attribute `owner` to the column `log_owner`.
 
 ```sh
-cargo run --locked -p sqlguard-policy < request.json
-cargo test --locked -p sqlguard-policy --all-features
+cargo run --locked --quiet -p sqlguard-policy <<'JSON'
+{
+  "policy": {
+    "source": "permit(principal, action, resource) when { resource.owner == \"alice\" };",
+    "schema": {
+      "N": {
+        "entityTypes": {
+          "Person": {},
+          "Row": {"shape": {"type": "Record", "attributes": {
+            "owner": {"type": "String", "required": true}
+          }}}
+        },
+        "actions": {"Read": {"appliesTo": {
+          "principalTypes": ["Person"], "resourceTypes": ["Row"],
+          "context": {"type": "Record", "attributes": {}}
+        }}}
+      }
+    },
+    "request": {
+      "principal": "N::Person::\"p\"", "principal_attributes": {},
+      "action": "N::Action::\"Read\"", "resource_type": "N::Row"
+    },
+    "external_requirements": []
+  },
+  "mapping": {"owner": "log_owner"}
+}
+JSON
 ```
 
-For query integration, see the [SQLGuard API and CLI](../../README.md) and [managed query example](../../examples/managed-query.rs).
+Look for `postgres` and `clickhouse` in the output. Both plans check for a missing `log_owner` in `error_sql` and compare it with `alice` in `allow_sql`. Replace the mapping with `{}` to see a refusal. The [CLI](src/main.rs) reads up to 131,072 bytes, limits the serialized output to 262,144 bytes and exits with code 2 on refusal.
 
-[Architecture](ARCHITECTURE.md)
+## Execute through a trusted host
+
+Run the record-error check across the full authorized scope and time window, even if an analyst filter or limit would exclude the bad row. Use the same snapshot and authority for both statements. Reject the operation on a failed check, a record error or a change of authority. Verify the source, text comparisons, NULL handling and independent field permissions before releasing results.
+
+With the `managed` feature, `ManagedSqlPolicy::new` accepts the SDK’s complete selection and the pinned mapping. The host checks the original selection, expiry and field policy at delivery. [Managed query example](https://github.com/f1b0-gh/sqlguard/blob/main/examples/managed-query.rs) · [SQLGuard integration](https://github.com/f1b0-gh/sqlguard/blob/main/src/policy.rs)
+
+Run `cargo test --locked -p sqlguard-policy --all-features` from the workspace root to check [mapping refusals](tests/lowering.rs), [withdrawal and expiry](tests/managed.rs) and [shared selection ownership](tests/shared_selection.rs).
