@@ -1258,9 +1258,9 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "lo-accounting"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.2+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "ba8063fac576c482790f4fc6395dff309f77a07674fa643154d480965eb3569c"
+checksum = "04572ef59f0bac1353317aee46843ed4e2c110f119e8ac22ec7208f3c365cc4d"
 dependencies = [
  "serde",
 ]
@@ -1276,9 +1276,9 @@ dependencies = [
 
 [[package]]
 name = "lo-ledger-core"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.2+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "9d8df65df1e1bc37ac2a6c18278ca95614e57ec8545ec5d2786fe1d13ecb713d"
+checksum = "1b03a73d1052e6ce370b791b2915382796efb45f25d585bb939083c69d04dbe5"
 dependencies = [
  "lo-accounting",
  "lo-storage-core",
@@ -1288,9 +1288,9 @@ dependencies = [
 
 [[package]]
 name = "lo-ledger-engine"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.2+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "fb8e36afd7eb121a37b268237e8a365985c6b9d2a838551a910c760e728750cc"
+checksum = "4e6160ffb7e2508b207dda609c27cc78628281b63d7d6a5c6d30060700a7bbe7"
 dependencies = [
  "bytes",
  "lo-accounting",
@@ -1304,15 +1304,16 @@ dependencies = [
 
 [[package]]
 name = "lo-ledger-vsr"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.3+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "0a0f4b350bebcfafcb8019c7229d362813883c6f71562048877be60427037dbc"
+checksum = "71922bf38ffc96778af5f25381bb4d092b55d67ac7e1ae695f1965e39c82a7c6"
 dependencies = [
  "getrandom 0.4.3",
  "lo-ledger-engine",
  "lo-routing",
  "quinn",
  "rustix",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "thiserror",
@@ -1352,9 +1353,9 @@ dependencies = [
 
 [[package]]
 name = "lo-pdp-sdk"
-version = "0.1.0+lo.g8d2bda7bb769"
+version = "0.1.1+lo.ga4cfe4b07409"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "6a9279d2287c4a5e94ae5e011039576ceee051ff36c6780d2628985aefc3bacc"
+checksum = "8afba457f83b1ae094d56b742515328fbb1fe22a664360f5dd9cfb608b3ca409"
 dependencies = [
  "lo-parser",
  "lo-pdp",
@@ -1380,9 +1381,9 @@ dependencies = [
 
 [[package]]
 name = "lo-routing"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.2+lo.gb404f9ebd54b"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "12f2c0b0a94c2eaf806a183df00218d201b84f8dc2acfc31548489b9432989a9"
+checksum = "a7f4352e9a3b007f14b5e0b92f2f7033a0e7d25c90326304bc77caa086ccf1c6"
 dependencies = [
  "base64 0.22.1",
  "quinn",
@@ -1401,9 +1402,9 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-ha"
-version = "0.1.1+lo.g9c33d201aacd"
+version = "0.1.3+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "7c625b60d90a764fe35b6bf3aed082b009e9b0f10239ff4a23ec415d26f378dd"
+checksum = "93fc657cb951817c2f13d8ac39bfe741362da3dd68fdee22fd34b616b4506e2c"
 dependencies = [
  "lo-storage-core",
  "object_store",
@@ -1416,9 +1417,9 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-host"
-version = "0.1.3+lo.g9c33d201aacd"
+version = "0.1.5+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "e7077b293f47f0d21bb9e8fbf5764eefa293e87dd5e7f0f90d8a5ada7e602278"
+checksum = "5d1df5d9ddf52bb1f1255097778ef25911d4f2ae685df611f82471b35d229c8f"
 dependencies = [
  "getrandom 0.4.3",
  "lo-host-input",
@@ -1435,9 +1436,9 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-policy"
-version = "0.1.3+lo.g9c33d201aacd"
+version = "0.1.5+lo.gdba00f84fbb2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "47451417191dfcb56e46f7f8749b47b8dcb29c4ad4fff3572da3a063a4856c1a"
+checksum = "31dec159fb8487a3a5dc1df01dc3e9f5f5a713893fae299fbd9c2bcb6f3880ea"
 dependencies = [
  "futures-util",
  "lo-policy-journal",
@@ -1875,7 +1876,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2081,7 +2082,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2995,7 +2996,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
