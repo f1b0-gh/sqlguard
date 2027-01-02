@@ -1353,9 +1353,9 @@ dependencies = [
 
 [[package]]
 name = "lo-pdp-sdk"
-version = "0.1.1+lo.ga4cfe4b07409"
+version = "0.1.2+lo.g3342847019cb"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "8afba457f83b1ae094d56b742515328fbb1fe22a664360f5dd9cfb608b3ca409"
+checksum = "6b361c6e236fdbdedf27069d3ee319429080e2bc554b6db5c575926fc629d27e"
 dependencies = [
  "lo-parser",
  "lo-pdp",
@@ -1417,9 +1417,9 @@ dependencies = [
 
 [[package]]
 name = "lo-storage-host"
-version = "0.1.5+lo.gdba00f84fbb2"
+version = "0.1.6+lo.g45a4ee7446f2"
 source = "sparse+https://git.logusoperandi.org/api/packages/ops/cargo/"
-checksum = "5d1df5d9ddf52bb1f1255097778ef25911d4f2ae685df611f82471b35d229c8f"
+checksum = "76327529c8f0f3c74d28f0985a045d429fd2354452be374a7f303ffd611a6078"
 dependencies = [
  "getrandom 0.4.3",
  "lo-host-input",
@@ -2996,7 +2996,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
