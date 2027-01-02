@@ -14,7 +14,7 @@ publish = false
 [workspace.dependencies]
 thiserror = "=2.0.21"
 lo-pdp = { features = ["compiler"], version = "=0.1.1", registry = "gitea" }
-lo-pdp-sdk = { features = ["compiler"], version = "=0.1.1", registry = "gitea" }
+lo-pdp-sdk = { features = ["compiler"], version = "=0.1.2", registry = "gitea" }
 lo-policy-journal = { version = "=0.1.2", registry = "gitea" }
 lo-storage-policy = { features = ["policy", "record-protection", "test-support"], version = "=0.1.5", registry = "gitea" }
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
